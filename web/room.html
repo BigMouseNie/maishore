@@ -1,0 +1,209 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>大肥鱼 · 聊天室</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:720px;height:100dvh;display:flex;flex-direction:column;background:#f3f5fa;color:#192438;font:16px system-ui}header,footer{padding:16px;background:white}header,.row,form{display:flex;align-items:center;gap:10px}header{border-bottom:1px solid #e7eaf2}strong{font-size:19px}small{font-size:12px;color:#637089}header button{margin-left:auto}button,input{font:inherit;border:0;border-radius:14px;padding:12px;background:#edf0f8;color:#354cc4}button{cursor:pointer;font-weight:600;font-size:14px}input{width:0;flex:1;color:#182940;background:#f3f5fa}form button,.avatar{background:#435ce0;color:white}main{overflow:auto;flex:1;padding:18px 14px}.row{align-items:flex-start;margin:0 0 18px}.avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:14px;font-weight:bold}.row>div{max-width:78%}.mine{flex-direction:row-reverse;text-align:right}.mine .avatar{background:#253457}.bot .avatar{background:#008476}p{background:white;border-radius:3px 17px 17px;padding:11px 14px;margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;line-height:1.55}.mine p{background:#435ce0;color:white;border-radius:17px 3px 17px 17px}.bot p{background:#d9f5ed}footer{padding-bottom:max(15px,env(safe-area-inset-bottom))}#quick{margin-bottom:10px;font-size:13px;padding:7px 12px;color:#00766b;background:#e3f7f1}dialog{border:0;border-radius:22px;padding:24px;width:min(90%,360px)}dialog::backdrop{background:#14203c70}h2{margin:0 0 16px}#tip{text-align:center;margin:12vh auto;color:#69758a;line-height:2}
+strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header br{display:none}
+header{padding:12px;gap:7px}header button{white-space:nowrap;padding:10px}
+#older,#next{display:block;margin:0 auto 12px}#next[hidden],#older[hidden]{display:none}
+#state{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#join{display:grid;gap:12px}#join input{width:100%}#join button[type=submit]{background:#354cc4;color:white}
+#entry small{display:block;margin:8px 0 14px;line-height:1.6}#errorLine{color:#b23131}
+#entry button[hidden],#join input[hidden]{display:none}
+</style>
+<header><img class="avatar" src="/avatar.jpg" alt="大肥鱼"><div style="flex:1;min-width:0"><strong id="roomName">大肥鱼</strong><br><small id="state">连接中…</small></div><button id="inviteBtn" hidden>邀请</button><button style="margin-left:0" id="rename">账号</button></header>
+<main id="feed"><button id="older" hidden>查看更早消息</button><div id="rowsBox"></div><div id="tip">还没有消息，来打个招呼吧 👋<br>输入 @大肥鱼 提问，回答全群可见</div></main><button id="next" hidden>还有未读消息，继续同步 30 条</button>
+<footer><button id="ask" style="padding:7px 9px;margin-right:4px;font-size:13px">@大肥鱼 提问</button><form id="send" style="clear:both"><input id="msg" autocomplete="off" maxlength="2000" placeholder="发消息，或 @大肥鱼 提问…" required><button id="submitBtn">发送</button></form></footer>
+<dialog id="entry">
+<h2 id="heading">登录大肥鱼</h2><small id="hint"></small>
+<form id="join"><input id="account" placeholder="账号 · 字母、数字或下划线" autocomplete="username" maxlength="32">
+<input id="pass" placeholder="密码 · 至少 8 位" type="password" autocomplete="current-password" maxlength="128">
+<input id="nick" autocomplete="nickname" maxlength="16" placeholder="群昵称">
+<button type="submit" id="go">登录</button><button type="button" id="toggle">注册新账号</button>
+<button type="button" id="signout" hidden>退出账号</button></form>
+<small id="errorLine"></small></dialog>
+<script>
+(()=>{
+const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('')
+const match=location.href.match(/^(https?:\/\/[^/]+)\/?#([a-zA-Z0-9_-]{32})$/)
+const endpoint=location.origin, token=match?.[2]
+const hasRoom=!!match&&match[1]===endpoint
+const store=localStorage
+let uid=store.fishID,session=store.fishSession,screen=''
+const clearAccount=()=>{
+ for(const k of Object.keys(store))if(k.startsWith('room:')||['fishID','fishSession','nick','uid'].includes(k))store.removeItem(k)
+ location.reload()
+}
+async function accountCall(cmd,fields={}){
+ const res=await fetch(endpoint+'/account',{method:'POST',redirect:'error',headers:session?{'X-Session':session}:{},body:JSON.stringify({cmd,...fields}),signal:AbortSignal.timeout(18000)})
+ if(!res.ok)throw Error(({400:'账号格式、密码长度或昵称不符合要求',401:'账号或密码不正确，或登录已过期',409:'该账号已注册',429:'操作太频繁，请稍后重试'})[res.status]||'暂时无法连接服务器')
+ return res.json()
+}
+function edit(mode='profile'){
+ screen=mode
+ const profile=mode==='profile',reg=mode==='register'
+ heading.textContent=profile?'我的账号':reg?'注册大肥鱼':'登录大肥鱼'
+ hint.textContent=profile?'固定 ID · '+uid:reg?'账号 3–32 位，密码 8–128 位。请保存好登录信息。':'换设备时用原账号登录，固定 ID 不变。'
+ account.hidden=pass.hidden=profile;account.required=pass.required=!profile
+ nick.hidden=mode==='login';nick.required=!nick.hidden;nick.value=profile?store.nick||'':''
+ pass.value='';pass.autocomplete=reg?'new-password':'current-password'
+ go.textContent=profile?'保存昵称':reg?'注册并登录':'登录'
+ toggle.textContent=profile?'取消':reg?'已有账号，去登录':'注册新账号'
+ signout.hidden=!profile;errorLine.textContent=''
+ if(!entry.open)entry.showModal()
+}
+entry.oncancel=e=>{if(!session)e.preventDefault()}
+toggle.onclick=()=>screen==='profile'?entry.close():edit(screen==='login'?'register':'login')
+signout.onclick=async()=>{
+ if(!confirm('退出本机账号并清空本机聊天缓存？'))return
+ try{await accountCall('logout')}catch{}
+ clearAccount()
+}
+join.onsubmit=async e=>{
+ e.preventDefault();go.disabled=true
+ try{
+ const user=await accountCall(screen,screen==='profile'?{nick:nick.value.trim()}:{login:account.value.trim(),password:pass.value,nick:nick.value.trim()})
+ store.fishID=user.uid;store.nick=user.nick
+ if(user.key){
+   store.fishSession=user.key
+   session=user.key;uid=user.uid
+ }
+ pass.value=''
+ entry.close()
+ if(user.key){
+   if(hasRoom)startRoom()
+   else{rename.textContent='我的账号';document.getElementById('code').focus()}
+ }
+ }catch(e){errorLine.textContent=e.message}finally{go.disabled=false}
+}
+rename.onclick=()=>edit(session?'profile':'login')
+if(!hasRoom){
+ state.textContent='等待加入房间'
+ document.getElementById('feed').innerHTML='<div style="padding:30px 10px"><h2>加入聊天室</h2><p>输入朋友发来的房间码，或粘贴完整邀请链接。</p><form id="landing"><input id="code" placeholder="32 位房间码" required><button>加入</button></form></div>'
+ document.querySelector('footer').hidden=true
+ rename.textContent=session?'我的账号':'注册 / 登录'
+ document.getElementById('landing').onsubmit=e=>{
+   e.preventDefault()
+   const value=document.getElementById('code').value.trim().split('#').pop()
+   if(!/^[a-zA-Z0-9_-]{32}$/.test(value))return alert('请检查房间码是否完整')
+   location.hash=value;location.reload()
+ }
+ return
+}
+window.onhashchange=()=>location.reload()
+if(!session||!uid){edit('login');return}
+startRoom()
+function startRoom(){
+const cacheKey='room:'+uid+':'+token
+const headers={Authorization:'Bearer '+token,'X-Session':session}
+let last=0,first=0,cache=[],label='',live=false
+try{const entry=JSON.parse(store.getItem(cacheKey));if(entry){cache=entry.rows;label=entry.name}}catch{}
+function save(){
+ try{store.setItem(cacheKey,JSON.stringify({name:label,rows:cache}))}catch{}
+}
+function setLabel(value){
+ label=value;roomName.textContent=value;document.title=value+' · 大肥鱼'
+
+}
+
+{
+ inviteBtn.hidden=false
+ inviteBtn.onclick=async()=>{
+   const url=endpoint+'/#'+token
+   try{await navigator.clipboard.writeText(url);inviteBtn.textContent='已复制';setTimeout(()=>inviteBtn.textContent='邀请',1800)}
+   catch{prompt('复制完整邀请链接',url)}
+ }
+}
+function draw([id,user,name,body,stamp]){
+ document.querySelector('#tip')?.remove()
+ const row=document.createElement('section')
+ row.className='row '+(user===uid?'mine':user==='bot'?'bot':'')
+ row.innerHTML='<span class="avatar"></span><div><small></small><p></p></div>'
+ if(user==='bot'){
+   const avatar=new Image()
+   avatar.className='avatar';avatar.alt='大肥鱼';avatar.src='/avatar.jpg'
+   row.firstChild.replaceWith(avatar)
+ }else row.firstChild.textContent=Array.from(name)[0]
+ row.querySelector('small').textContent=name+(/^\d{8}$/.test(user)?' #'+user:'')+' · '+stamp
+ row.querySelector('p').textContent=body
+ return row
+}
+function append(rows){
+ for(const item of rows){
+   if(item[0]<=last)continue
+   rowsBox.append(draw(item))
+   last=item[0];if(!first)first=last
+   if(rowsBox.childElementCount>120){
+     rowsBox.firstChild.remove();first++
+   }
+ }
+ older.hidden=first<=1
+}
+async function getRows(params){
+ const res=await fetch(endpoint+'/messages?'+new URLSearchParams(params),{headers:{...headers,...params},signal:AbortSignal.timeout(26000),redirect:'error'})
+ if(!res.ok)throw Error(String(res.status))
+ const data=await res.json()
+ if(!Array.isArray(data.rows))throw Error('old')
+ return data
+}
+older.onclick=async()=>{
+ older.disabled=true
+ try{
+   const before=first
+   const local=cache.filter(r=>r[0]<before).slice(-30)
+   const data=local.length?{rows:local}:await getRows({Before:before})
+   if(first!==before)return
+   const height=feed.scrollHeight
+   rowsBox.prepend(...data.rows.map(draw))
+   first=data.rows[0]?.[0]||first;older.hidden=first<=1
+   feed.scrollTop+=feed.scrollHeight-height
+ }catch{state.textContent='暂时无法加载旧消息'}finally{older.disabled=false}
+}
+async function poll(wait=false){
+ next.hidden=true
+ try{
+ const data=await getRows({After:last,Wait:wait?1:0})
+ setLabel(data.name)
+ const rows=data.rows.filter(r=>r[0]>last),down=!wait||feed.scrollHeight-feed.scrollTop-feed.clientHeight<90
+ append(rows)
+ cache=cache.concat(rows).slice(-120)
+ if(!wait||rows.length)save()
+ if(down||rows.some(r=>r[1]===uid))feed.scrollTop=feed.scrollHeight
+ live=!data.more
+ state.textContent=data.more?'已补 30 条 · 仍有未读':'🟢 已同步'
+ if(data.more){next.hidden=false;return}
+ setTimeout(()=>poll(true),last?50:1700)
+ }catch(e){
+ live=false
+ if(e.message==='old'){state.textContent='请电脑端重启新版';return}
+ if(e.message==='401'){clearAccount();return}
+ if(e.message==='403'){store.removeItem(cacheKey);rowsBox.replaceChildren();state.textContent='房间已删除或邀请无效';return}
+ state.textContent='离线 · 正在重连'
+ setTimeout(()=>poll(),3500)
+ }
+}
+next.onclick=()=>poll()
+let retry={}
+send.onsubmit=async e=>{
+ e.preventDefault()
+ const body=msg.value.trim()
+ if(/^[／/]管理/.test(body)){
+   alert('聊天管理指令已停用，消息未发送。请在管理页的房间列表操作。')
+   return
+ }
+ if(!body||submitBtn.disabled)return
+ if(!live)return alert('请等连接恢复并同步完未读消息，再发送。草稿已保留。')
+ if(retry.body!==body)retry={body,nonce:random()}
+ submitBtn.disabled=true
+ try{
+ let res=await fetch(endpoint+'/messages',{redirect:'error',method:'POST',headers,body:JSON.stringify({...retry}),signal:AbortSignal.timeout(12000)})
+ if(!res.ok)throw Error()
+ retry={};if(msg.value.trim()===body)msg.value=''
+ }catch{alert('发送失败，请检查连接后重试')}finally{submitBtn.disabled=false}
+}
+ask.onclick=()=>{if(!/^[＠@](?:大肥鱼|ai)/i.test(msg.value))msg.value='@大肥鱼 '+msg.value;msg.focus()}
+if(label)setLabel(label)
+if(cache.length){append(cache.slice(-30));feed.scrollTop=feed.scrollHeight;state.textContent='本地记录 · 正在同步'}
+
+poll()
+}
+})()
+</script></html>

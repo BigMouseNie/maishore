@@ -1,0 +1,112 @@
+<section class="pilot">
+<style>
+.pilot{background:white;margin-top:22px;padding:20px;border-radius:18px}
+.pilot summary{cursor:pointer;font-weight:650;padding:12px 0;color:#324db4}
+.pilot label{display:block;margin:10px 0;font-size:14px;font-weight:550}
+.pilot textarea,.pilot input:not([type=checkbox]){font:15px system-ui;width:100%;box-sizing:border-box;padding:10px;border:1px solid #dae3f3;border-radius:9px;color:#1a2b48;margin-top:6px}
+.pilot input[type=range]{padding:0!important;accent-color:#405add}
+.pilot textarea{resize:vertical;line-height:1.6}
+.pilot details{border-top:1px solid #e5eaf1}
+.pilot h2{display:flex;justify-content:space-between;align-items:center}
+.pilot output{color:#314ebc}.pilot p{line-height:1.6;font-size:14px}
+</style>
+<h2>MaiShore · 大肥鱼 <small>DeepSeek Flash</small></h2>
+<p>从下方房间进入聊天。普通消息和提问都会送给麦麦，可能发给 DeepSeek 和百炼并产生费用。各房间的性格、聊天上下文、记忆和学习库独立。首次发消息会启动本房间的麦麦，请稍候。</p>
+<label>当前配置的聊天室
+<select id="aiRoom" style="width:100%;margin-top:8px;padding:12px;border:1px solid #dae3f3;border-radius:10px;background:white;font:inherit"></select></label>
+<small id="roomStatus"></small>
+<fieldset id="roomFields" style="border:0;padding:0;margin:10px 0;min-width:0" disabled>
+<details><summary>性格与接话方式</summary>
+<label>角色卡<textarea id="roleText" rows="7" maxlength="6000"></textarea></label>
+<label>群聊习惯<textarea id="behaviorText" rows="3" maxlength="1200"></textarea></label>
+<label>回复风格<textarea id="replyText" rows="2" maxlength="1200"></textarea></label>
+<label>主动关注程度　<output id="level"></output><input type="range" min="0" max="100" step="5" id="talk"></label>
+<small>数值越高，越常留意普通消息。100% 也会判断是否适合开口。直接 @ 她时优先回应。</small>
+<label>参考最近多少条群消息<input id="contextCount" type="number" min="5" max="150"></label>
+<label><input type="checkbox" id="learnStyle"> 学习群友的说话方式</label>
+<label><input type="checkbox" id="learnJargon"> 学习群内梗和黑话</label>
+</details>
+<details><summary>全部房间共用的向量服务 · <span id="vecStatus">正在读取</span></summary>
+<p><label><input id="vecEnabled" type="checkbox"> 启用千问向量与长期记忆</label>此处只共享模型服务和密钥，不共享记忆库。记忆文本和检索词会交给阿里云百炼转成 1024 维向量。仅支持北京兼容接口，变更向量设置后请重启服务。</p>
+<label>服务地址<input type="url" placeholder="https://…" id="vecUrl"></label>
+<label>模型名称<input id="vecName" maxlength="128"></label>
+<label>API 密钥<input type="password" id="vecKey" autocomplete="new-password" placeholder="暂时留空"></label>
+<small>密钥仅在本机加密保存。留空保留原值。</small><p><button id="checkVector">测试当前连接</button> <small id="vectorResult" role="status"></small></p>
+</details>
+<button id="saveSettings" disabled>保存配置</button> <small id="settingsNotice" role="status"></small>
+<details style="margin-top:16px"><summary>本房间数据管理</summary>
+<p>重置会清除麦麦的会话、人物画像、学到的表达和记忆，保留房间聊天记录及性格配置。删除房间还会清除其聊天记录并使邀请失效。</p>
+<button id="resetBot" class="secondary">重置本房间记忆</button>
+<button id="deleteBot" class="danger">删除本房间</button></details>
+</fieldset>
+<script>
+window.addEventListener('DOMContentLoaded',()=>{
+const el=id=>document.getElementById(id),btn=el('saveSettings'),note=el('settingsNotice')
+const fields=['roleText','behaviorText','replyText','talk','contextCount','learnStyle','learnJargon','vecName','vecUrl','vecKey','vecEnabled']
+el('talk').oninput=()=>el('level').value=el('talk').value+'%'
+const selector=el('aiRoom'),fieldsBox=el('roomFields')
+let busy=false,version=0
+async function loadRooms(){
+ const seq=++version
+ const res=await fetch('/instances',{headers})
+ if(!res.ok)throw Error()
+ const list=await res.json()
+ if(busy||seq!==version)return
+ const old=selector.value
+ if(JSON.stringify(list.map(r=>r.uuid))!==JSON.stringify(Array.from(selector.options,o=>o.value))){
+  selector.replaceChildren(...list.map(r=>new Option(r.name,r.uuid)))
+  if(list.some(r=>r.uuid===old))selector.value=old
+ }
+ const current=list.find(r=>r.uuid===selector.value)
+ el('roomStatus').textContent=current?((current.online?'已连接':current.waiting?'启动或重连中':'待机')+' · 房间 ID '+current.uuid):'请先在下方新建聊天室'
+ if(!current){fieldsBox.disabled=true;selector.replaceChildren(new Option('暂无房间',''));return}
+ if(old!==selector.value)await sync(false)
+}
+function pending(value){
+ busy=value;selector.disabled=value;fieldsBox.disabled=value
+}
+async function change(action){
+ if(busy||!selector.value)return
+ const name=selector.selectedOptions[0].text
+ if(prompt((action==='reset'?'重置本房间 AI 记忆，保留聊天和性格。':'永久删除房间、聊天和 AI 记忆。')+'请输入房间名确认：'+name)!==name)return
+ pending(true);note.textContent='处理中…'
+ try{
+   const res=await fetch('/room-'+action,{method:'POST',headers:{...headers,'X-Room':selector.value},body:name})
+   if(!res.ok)throw Error()
+   if(action==='delete')location.reload()
+   else note.textContent='已清空本房间记忆，下一条消息将启动新实例。'
+ }catch{note.textContent='操作未完成，请刷新核对。'}finally{pending(false)}
+}
+el('resetBot').onclick=()=>change('reset')
+el('deleteBot').onclick=()=>change('delete')
+selector.onchange=()=>sync(false)
+async function sync(save){
+ if(busy||!selector.value)return
+ pending(true)
+ btn.disabled=true
+ try{
+ const values=Object.fromEntries(fields.map(id=>[id,el(id).type==='checkbox'?el(id).checked:el(id).value]))
+ const res=await fetch('/settings',{headers:{...headers,'X-Room':selector.value},method:save?'POST':'GET',body:save?JSON.stringify(values):undefined})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ for(const id of fields)if(id!=='vecKey')el(id)[el(id).type==='checkbox'?'checked':'value']=data[id]
+ el('vecStatus').textContent=data.activeVector?'已启用 · 1024 维':'已关闭';el('vecKey').value='';el('vecKey').placeholder=data.hasKey?'已加密保存':'暂时留空'
+ el('talk').oninput()
+ note.textContent=save?'已保存。向量设置重启后生效。':''
+ btn.disabled=false
+ }catch{note.textContent='未完成，请检查输入内容或刷新页面。';btn.disabled=!save}finally{pending(false);if(btn.disabled)fieldsBox.disabled=true}
+}
+el('checkVector').onclick=async()=>{
+ const check=el('checkVector'),out=el('vectorResult')
+ check.disabled=true;out.textContent='测试中…'
+ try{
+  const res=await fetch('/vector-check',{headers,method:'POST'})
+  out.textContent=res.ok?'连接正常 · '+(await res.json()).dimension+' 维':res.status===409?'未启用，保存后请重启服务':'连接失败，请检查地址或密钥'
+ }catch{out.textContent='本地服务未连接'}finally{check.disabled=false}
+}
+btn.onclick=()=>sync(true)
+const reload=()=>loadRooms().catch(()=>el('roomStatus').textContent='读取失败，请刷新页面')
+reload();setInterval(reload,3000)
+})
+</script>
+</section>

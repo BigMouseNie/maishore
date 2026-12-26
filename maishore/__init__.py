@@ -1,0 +1,1 @@
+"""MaiShore local group chat."""

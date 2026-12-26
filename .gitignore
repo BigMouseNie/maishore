@@ -1,0 +1,27 @@
+# Local engine, databases, logs and credentials
+.local/
+.env
+.env.*
+secrets/
+credentials/
+*.key
+*.dpapi
+*.pem
+*.p12
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.jsonl
+*.zip
+
+# Python and editor files
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

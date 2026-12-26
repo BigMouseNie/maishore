@@ -1,0 +1,130 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>MaiShore · 我的聊天室</title>
+<style>
+*{box-sizing:border-box}body{max-width:760px;margin:7vh auto;padding:0 24px;background:#f3f6fc;color:#172642;font:16px system-ui}header,form,article{display:flex;align-items:center;gap:12px}img{width:64px;border-radius:22px}h1{margin:0;font-size:26px}small,footer{line-height:1.9;color:#526482;font-size:14px}form{margin:36px 0 24px}input,button,a{font:inherit;font-size:15px;border:0;border-radius:12px;padding:13px 18px}input{min-width:0;flex:1;border:1px solid #dbe3f1}button,a{background:#405add;color:white;cursor:pointer;text-decoration:none}button:disabled{opacity:.5;cursor:default}article{background:white;border-radius:18px;margin:12px 0;padding:20px;box-shadow:0 3px 13px #24477c08}b{flex:1;overflow-wrap:anywhere}article button{background:#edf1ff;color:#344ebc}footer{margin-top:26px}
+[hidden]{display:none!important}
+nav,.toolbar,.actions{display:flex;gap:10px;align-items:center}nav{margin:28px 0 20px;border-bottom:1px solid #dbe3f1}
+nav button{background:none;border-radius:0;color:#526482;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{color:#304fc7;border-color:#405add;font-weight:bold}
+#roomPanel form{margin-top:20px}
+#usersPanel,dialog{background:white;border-radius:18px;padding:22px}
+h2{font-size:20px;margin:0 0 14px}dialog{width:min(420px,95vw);border:0;color:inherit}
+dialog::backdrop{background:#12264666}dialog form{display:block;margin:0}dialog input{width:100%;margin:10px 0 18px}
+.actions{justify-content:flex-end}.secondary{background:#eef2fa;color:#324976}
+.danger{color:#a12624;background:#fff0ec;padding:9px 14px}
+#removeUser{background:#b42b2a;color:white}#removeUser:disabled{opacity:.4}
+.tableWrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left;min-width:540px}
+th,td{padding:14px 8px;border-bottom:1px solid #e9edf4;max-width:170px;overflow-wrap:anywhere}
+th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
+#userNotice{display:block;margin-top:10px}#deleteTarget{overflow-wrap:anywhere;font-weight:bold}
+</style>
+<header><img src="LOCAL_BASE/avatar.jpg"><div><h1>我的聊天室</h1><small id="state">正在连接本机…</small></div></header>
+<!-- SETTINGS -->
+<nav><button id="roomTab" aria-pressed="true">聊天室</button><button id="userTab" aria-pressed="false">用户管理</button></nav>
+<section id="roomPanel">
+<form id="create"><input id="titleInput" required maxlength="24" placeholder="给新聊天室起个名字"><button>＋ 新建聊天室</button></form>
+<div id="rooms"></div>
+</section>
+<section id="usersPanel" hidden>
+<h2>注册用户</h2>
+<div class="toolbar"><input id="userSearch" type="search" placeholder="搜索账号、昵称或固定 ID" aria-label="搜索用户"><button id="reloadUsers" class="secondary">刷新</button></div>
+<small id="userNotice" role="status"></small>
+<div class="tableWrap"><table><thead><tr><th>昵称</th><th>登录账号</th><th>固定 ID</th><th>有效登录数</th><th>操作</th></tr></thead><tbody id="userRows"></tbody></table></div>
+<footer>有效登录数包括尚未过期的登录，不能用来判断是否在线。</footer>
+</section>
+<dialog id="deleteDialog"><form id="deleteForm">
+<h2>永久删除这个账号？</h2><p id="deleteTarget"></p>
+<p>所有设备上的账号登录将失效。群消息和房间备忘会保留。用户仍可重新注册，届时会分配新 ID。</p>
+<label>输入上方 8 位固定 ID 确认<input id="confirmId" required maxlength="8" inputmode="numeric" autocomplete="off"></label>
+<div class="actions"><button type="button" id="cancelDelete" class="secondary">取消</button><button class="danger" id="removeUser" disabled>永久删除</button></div>
+</form></dialog>
+<script>
+const headers={'X-Panel':'ADMIN_KEY'}
+let users=[],targetUser
+function showPanel(showUsers){
+ roomPanel.hidden=showUsers;usersPanel.hidden=!showUsers
+ roomTab.setAttribute('aria-pressed',String(!showUsers))
+ userTab.setAttribute('aria-pressed',String(showUsers))
+ if(showUsers)loadUsers()
+}
+roomTab.onclick=()=>showPanel(false)
+userTab.onclick=()=>showPanel(true)
+function renderUsers(){
+ const term=userSearch.value.trim().toLowerCase()
+ const matches=users.filter(u=>[u.nick,u.login,u.uid].some(s=>s.toLowerCase().includes(term)))
+ userNotice.textContent='共 '+users.length+' 个账号'+(term?' · 匹配 '+matches.length+' 个':'')
+ userRows.replaceChildren()
+ for(const u of matches){
+   const row=userRows.insertRow()
+   for(const value of [u.nick,u.login,u.uid,u.sessions])row.insertCell().textContent=value
+   const del=document.createElement('button')
+   del.className='danger';del.textContent='删除账号'
+   del.onclick=()=>{
+     targetUser=u;confirmId.value='';removeUser.disabled=true
+     deleteTarget.textContent=u.nick+'（'+u.login+'） · ID '+u.uid
+     deleteDialog.showModal();confirmId.focus()
+   }
+   row.insertCell().append(del)
+ }
+}
+async function loadUsers(){
+ if(reloadUsers.disabled)return
+ reloadUsers.disabled=true;userNotice.textContent='正在读取账号…'
+ try{
+   const res=await fetch('/users',{headers})
+   if(!res.ok)throw Error()
+   users=(await res.json()).users
+   renderUsers()
+ }catch{users=[];userRows.replaceChildren();userNotice.textContent='读取失败，请刷新整个管理页重试。'}
+ finally{reloadUsers.disabled=false}
+}
+reloadUsers.onclick=loadUsers
+userSearch.oninput=renderUsers
+cancelDelete.onclick=()=>deleteDialog.close()
+confirmId.oninput=()=>removeUser.disabled=confirmId.value!==targetUser.uid
+deleteForm.onsubmit=async e=>{
+ e.preventDefault()
+ if(removeUser.disabled||confirmId.value!==targetUser.uid)return
+ const {uid,login}=targetUser
+ removeUser.disabled=true;confirmId.disabled=cancelDelete.disabled=true
+ try{
+   const res=await fetch('/users/delete',{method:'POST',headers,body:JSON.stringify({uid,login,confirm:confirmId.value})})
+   if(!res.ok)throw Error()
+   deleteDialog.close();await loadUsers()
+ }catch{deleteDialog.close();alert('未确认删除结果，请刷新用户列表核对。')}
+ finally{confirmId.disabled=cancelDelete.disabled=false}
+}
+let previous=''
+async function refresh(){
+ try{
+ const res=await fetch('/rooms',{headers})
+ if(!res.ok)throw Error()
+ const info=await res.json()
+ state.textContent=info.status
+ const key=JSON.stringify([info.address,info.rooms])
+ if(previous===key)return
+ previous=key;rooms.replaceChildren()
+ for(const [name,code] of info.rooms){
+  const row=document.createElement('article')
+  row.innerHTML='<b></b><button>复制邀请</button><button class="code">房间码</button><a target="_blank" rel="noopener">进入聊天</a>'
+  row.firstChild.textContent=name
+  row.lastChild.href='LOCAL_BASE/#'+code
+  const btn=row.querySelector('button')
+  row.querySelector('.code').onclick=()=>prompt('仅发给本房间成员',code)
+  btn.disabled=!info.address
+  btn.onclick=async()=>{
+    const url=info.address+'/#'+code
+    try{await navigator.clipboard.writeText(url);btn.textContent='已复制';setTimeout(()=>btn.textContent='复制邀请',1500)}
+    catch{prompt('复制本房间邀请链接',url)}
+  }
+  rooms.append(row)
+ }
+ }catch{state.textContent='本机服务已停止，请重新启动并刷新';previous='';rooms.replaceChildren()}
+}
+create.onsubmit=async e=>{
+ e.preventDefault()
+ const res=await fetch('/rooms',{method:'POST',headers,body:titleInput.value.trim()})
+ if(!res.ok)return alert('房间名重复或无效，请换一个名字')
+ titleInput.value='';await refresh()
+}
+refresh();setInterval(refresh,3000)
+</script></html>
