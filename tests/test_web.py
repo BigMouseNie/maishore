@@ -40,15 +40,21 @@ with (
             p.goto(admin.PANEL + "/#" + admin.admin_key)
             p.wait_for_function("!saveSettings.disabled")
             assert p.request.get(admin.PANEL + "/users").status == 403
+            assert p.request.get(admin.PANEL + "/dashboard").status == 403
+            assert p.request.get(admin.PANEL + "/availability").status == 403
+            p.click('nav [data-tab="1"]')
             assert "密钥" not in p.input_value("#roleText")
             assert "密钥" in p.input_value("#secretText")
             p.get_by_text("限制与回应", exact=False).first.click()
             p.fill("#refusalText", "测试独立拒绝语气")
+            p.click('nav [data-tab="2"]')
             p.select_option("#silence", "fixed")
             p.fill("#minutes", "7")
             p.select_option("#burst", "1")
-            p.fill("#pictureGap", "10")
+
             assert "暂不发送" in p.inner_text("#burstExample")
+            p.click('nav [data-tab="4"]')
+            p.fill("#pictureGap", "10")
             p.click("#saveSettings")
             p.wait_for_function("settingsNotice.textContent.includes('已保存')")
             p.reload()
@@ -61,6 +67,12 @@ with (
             assert p.input_value("#pictureGap") == "10"
             assert p.input_value("#refusalText") == "测试独立拒绝语气"
             assert "小鲸鱼" in p.input_value("#roleText")
+            assert not (admin.HOME / "pc/vector.json").exists()
+            p.click("#modelTab")
+            p.click("#saveVector")
+            p.wait_for_function("vectorNote.textContent.includes('已保存')")
+            p.click("#galleryTab")
+            p.click("#upload summary")
             p.set_input_files(
                 "#picFile", Path(__file__).resolve().parents[1] / "web/avatar.jpg"
             )
@@ -73,11 +85,20 @@ with (
             p.wait_for_function(
                 "document.querySelector('#picList img')?.naturalWidth>0"
             )
+            p.click("#addRoom")
             p.fill("#titleInput", "Second")
-            p.click("#create button")
-            p.get_by_text("Second", exact=True).first.wait_for()
+            p.click("#create .primary")
+            p.wait_for_function(
+                "heading.textContent==='Second' && !saveSettings.disabled"
+            )
+            p.click('nav [data-tab="4"]')
+            assert p.input_value("#pictureGap") == "0"
+            p.locator("#rooms button").first.click()
+            p.wait_for_function("!saveSettings.disabled && pictureGap.value==='10'")
+            assert p.locator("#availability").is_visible()
+            p.click('nav [data-tab="0"]')
             assert len(chat.list_rooms()) == 2
-            code = p.locator("#rooms article code").first.inner_text()
+            code = p.inner_text("#invite")
             assert len(code) == 14 and not p.locator("#rooms a").count()
             assert p.request.get(api).status == 404
             assert p.request.get(api + "/rooms").status == 401
@@ -157,6 +178,8 @@ with (
                 )
                 assert chat.media.choose(chat.db, "[sticker:1]", 2, policy)[1]
             p.goto(admin.PANEL + "/#" + admin.admin_key)
+            p.wait_for_function("memberCount.textContent==='1'")
+            p.click("#galleryTab")
             assert p.input_value("#picList [name=minutes]") == "8"
             p.locator("#picList summary").click()
             p.fill("#picList [name=chance]", "50")
@@ -179,10 +202,18 @@ with (
             with chat.lock:
                 assert chat.media.choose(chat.db, "[表情:1]") == ("", None)
             assert p.request.get(api + "/image/2", headers=auth).status == 200
-            p.on("dialog", lambda dialog: dialog.accept())
-            p.locator("#rooms article").first.get_by_text("换码").click()
+
+            def confirm(dialog):
+                if dialog.type == "prompt":
+                    dialog.accept(dialog.message.split("：")[-1])
+                else:
+                    dialog.accept()
+
+            p.on("dialog", confirm)
+            p.locator("#rooms button").first.click()
+            p.click("#rotate")
             p.wait_for_function(
-                "old=>document.querySelector('#rooms code').textContent!==old", arg=code
+                "old=>document.querySelector('#invite').textContent!==old", arg=code
             )
             assert (
                 p.request.post(api + "/join", headers=auth, data={"code": code}).status
@@ -204,6 +235,39 @@ with (
             p.goto(admin.PANEL + "/#" + admin.admin_key)
             p.click("#userTab")
             p.get_by_text("tester", exact=True).wait_for()
+            p.locator("#rooms button").last.click()
+            p.click('nav [data-tab="3"]')
+            p.fill("#contextCount", "42")
+            p.remove_listener("dialog", confirm)
+            p.once("dialog", lambda d: d.dismiss())
+            p.locator("#rooms button").first.click()
+            assert (
+                p.inner_text("#heading") == "Second"
+                and p.input_value("#contextCount") == "42"
+            )
+            p.on("dialog", confirm)
+            p.locator("#rooms button").first.click()
+            p.wait_for_function(
+                "!saveSettings.disabled && heading.textContent==='朋友群'"
+            )
+            p.click('nav [data-tab="5"]')
+            p.click("#resetBot")
+            p.wait_for_function("settingsNotice.textContent.includes('已清空')")
+            p.click("#deleteBot")
+            p.wait_for_function(
+                "heading.textContent==='Second' && !saveSettings.disabled"
+            )
+            p.click('nav [data-tab="5"]')
+            p.click("#deleteBot")
+            p.locator("#firstRoom").wait_for()
+            p.click("#modelTab")
+            p.locator("#vecEnabled").wait_for()
+            p.click("#addRoom")
+            p.fill("#titleInput", "新房间")
+            p.click("#create .primary")
+            p.wait_for_function(
+                "heading.textContent==='新房间' && !saveSettings.disabled"
+            )
             assert not errors, errors
             browser.close()
     finally:

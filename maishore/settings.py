@@ -41,10 +41,48 @@ def participation(app):
     return policy
 
 
-def settings(home, app, body=None):
-    bot = app / "config/bot_config.toml"
+def vector_settings(home, body=None):
     path = home / "pc/vector.json"
     v = json.loads(path.read_text("utf8")) if path.exists() else {}
+    if body is not None:
+        data = json.loads(body)
+
+        def field(key, limit):
+            value = data[key].strip()
+            if len(value) > limit:
+                raise ValueError
+            return value
+
+        v.update(
+            enabled=data.get("vecEnabled") is True,
+            url=field("vecUrl", 500),
+            model=field("vecName", 128),
+        )
+        if v["url"] and not v["url"].startswith("https://"):
+            raise ValueError
+        if secret := field("vecKey", 1000):
+            v["secret"] = win32crypt.CryptProtectData(
+                secret.encode(), "dafeiyu", None, None, None, 1
+            ).hex()
+        if v["enabled"] and (
+            not v.get("secret")
+            or v["model"] != "qwen3.7-text-embedding-flash"
+            or not valid_url(v["url"])
+        ):
+            raise ValueError
+        tmp = path.with_suffix(".new")
+        tmp.write_text(json.dumps(v), "utf8")
+        tmp.replace(path)
+    return {
+        "vecEnabled": bool(v.get("enabled")),
+        "vecUrl": v.get("url", ""),
+        "vecName": v.get("model", ""),
+        "hasKey": bool(v.get("secret")),
+    }
+
+
+def settings(home, app, body=None):
+    bot = app / "config/bot_config.toml"
     d = tomlkit.parse(bot.read_text("utf8"))
     persona = d["personality"]
     timing = d["chat"]["reply_timing"]
@@ -106,24 +144,6 @@ def settings(home, app, body=None):
         d["chat"]["max_context_size"] = count
         style["learn"] = data["learnStyle"] is True
         jargon["learn"] = data["learnJargon"] is True
-        v.update(
-            enabled=data.get("vecEnabled") is True,
-            url=field("vecUrl", 500, True),
-            model=field("vecName", 128, True),
-        )
-        if v["url"] and not v["url"].startswith("https://"):
-            raise ValueError
-        if secret := field("vecKey", 1000, True):
-            v["secret"] = win32crypt.CryptProtectData(
-                secret.encode(), "dafeiyu", None, None, None, 1
-            ).hex()
-        if v["enabled"] and (
-            not v.get("secret")
-            or v["model"] != "qwen3.7-text-embedding-flash"
-            or not valid_url(v["url"])
-        ):
-            raise ValueError
-        path.write_text(json.dumps(v), "utf8")
         temp = bot.with_suffix(".new")
         temp.write_text(tomlkit.dumps(d), "utf8")
         temp.replace(bot)
@@ -137,7 +157,6 @@ def settings(home, app, body=None):
         "mention": timing["mentioned_bot_reply"],
         "atReply": timing["inevitable_at_reply"],
         "steer": timing["planner_message_steering"],
-        "vecEnabled": bool(v.get("enabled")),
         **card.split(persona["personality"]),
         "behaviorText": persona["behavior_style"],
         "replyText": persona["reply_style"],
@@ -145,9 +164,6 @@ def settings(home, app, body=None):
         "contextCount": d["chat"]["max_context_size"],
         "learnStyle": style["learn"],
         "learnJargon": jargon["learn"],
-        "vecUrl": v.get("url", ""),
-        "vecName": v.get("model", ""),
-        "hasKey": bool(v.get("secret")),
     }
 
 

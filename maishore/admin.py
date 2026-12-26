@@ -2,6 +2,7 @@ import json
 import secrets
 import socket
 import sqlite3
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -54,6 +55,57 @@ class Panel(BaseHTTPRequestHandler):
     def selected(self):
         key = self.headers.get("X-Room", "")
         return next((r for r in rooms.values() if r.uuid == key), None)
+
+    def dashboard(self):
+        with chat.lock:
+            members = {}
+            for rid, uid, nick in chat.db.execute(
+                """SELECT m.room,a.uid,a.nick FROM memberships m
+                JOIN accounts a ON a.uid=m.uid ORDER BY a.nick,a.uid"""
+            ):
+                members.setdefault(rid, []).append([uid, nick])
+            return [
+                {
+                    "uuid": r.uuid,
+                    "name": name,
+                    "code": code,
+                    "members": members.get(n, []),
+                    "online": r.online.is_set(),
+                    "waiting": r.wake.is_set(),
+                }
+                for n, name, code in chat.db.execute(
+                    "SELECT id,name,code FROM rooms ORDER BY id"
+                )
+                if (r := rooms.get(n))
+            ]
+
+    def availability(self):
+        with lifecycle, chat.lock:
+            room = self.selected()
+            if not room:
+                return self.reply({}, 404)
+            policy = room_settings.participation(directory(room.bot))
+            now = time.time()
+            data = {
+                "rate": media.multiplier(chat.db),
+                "items": [
+                    {
+                        "id": row["id"],
+                        "name": row["name"],
+                        "emotion": row["emotion"],
+                        "percent": round(
+                            100
+                            * media.probability(
+                                chat.db, room.number, policy, row["id"], now
+                            ),
+                            2,
+                        ),
+                    }
+                    for row in media.catalog(chat.db)
+                    if row["allowed"] and row["chance"]
+                ],
+            }
+        return self.reply(data)
 
     def invitations(self):
         with chat.lock:
@@ -127,6 +179,13 @@ class Panel(BaseHTTPRequestHandler):
                     raise ValueError
                 body = self.rfile.read(size)
             with lifecycle, room_settings.lock:
+                if self.path == "/vector-settings":
+                    return self.reply(
+                        dict(
+                            room_settings.vector_settings(HOME, body),
+                            activeVector=bool(self.server.vector),
+                        )
+                    )
                 target = self.selected()
                 if target is None:
                     return self.reply({}, 404)
@@ -187,7 +246,7 @@ class Panel(BaseHTTPRequestHandler):
                 return self.reply({"dimension": size}, 200 if size == 1024 else 502)
             except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
                 return self.reply({}, 502)
-        if self.path == "/settings":
+        if self.path in ("/settings", "/vector-settings"):
             return self.settings(True)
         if self.path != "/users/delete" or not self.managed():
             return self.reply({}, 403)
@@ -205,7 +264,7 @@ class Panel(BaseHTTPRequestHandler):
             return self.reply({}, 400)
 
     def do_GET(self):
-        if self.path == "/settings":
+        if self.path in ("/settings", "/vector-settings"):
             return self.settings()
         if self.path == "/instances":
             if not self.managed():
@@ -228,6 +287,10 @@ class Panel(BaseHTTPRequestHandler):
             return self.reply(html)
         if not self.managed():
             return self.reply({}, 403)
+        if self.path == "/dashboard":
+            return self.reply(self.dashboard())
+        if self.path == "/availability":
+            return self.availability()
         if self.path == "/stickers":
             with chat.lock:
                 return self.reply(

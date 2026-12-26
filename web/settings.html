@@ -1,4 +1,3 @@
-<section class="pilot">
 <style>
 .pilot{background:white;margin-top:22px;padding:20px;border-radius:18px}
 .pilot summary{cursor:pointer;font-weight:650;padding:12px 0;color:#324db4}
@@ -16,19 +15,20 @@
 .pilot .example .muted{background:transparent;border:1px dashed #98a8c8;color:#526482}
 .pilot h3{font-size:16px;margin:23px 0 12px}
 .pilot select{max-width:98%;margin:5px 0}
+
+.pilot details{border:0}.pilot summary{font-size:16px;color:inherit;padding:0 0 6px}
+.pilot select{width:auto;display:inline-block;margin-left:10px}
+.pilot input[type=checkbox]{margin:0 5px 0 0}
+.pilot h3{margin-top:18px}
 </style>
-<h2>MaiShore · 大肥鱼 <small>DeepSeek Flash</small></h2>
-<p>在下方复制邀请码，在 MaiShore.exe 中加入房间。普通消息和提问都会送给麦麦，可能发给 DeepSeek 和百炼并产生费用。各房间的性格、聊天上下文、记忆和学习库独立。首次发消息会启动本房间的麦麦，请稍候。</p>
-<label>当前配置的聊天室
-<select id="aiRoom" style="width:100%;margin-top:8px;padding:12px;border:1px solid #dae3f3;border-radius:10px;background:white;font:inherit"></select></label>
-<small id="roomStatus"></small>
-<fieldset id="roomFields" style="border:0;padding:0;margin:10px 0;min-width:0" disabled>
-<p class="sub">下列角色设置仅对当前房间生效。展开要修改的部分，保存只更新角色设置，保留记忆和群聊记录。若要彻底换一个角色，并且不再沿用原来的人物印象和经历，再到「本房间数据管理」手动重置记忆。</p>
-<details><summary>角色本身 · 身份、性格和关系</summary>
+<fieldset id="roomFields" disabled>
+<div data-page="1" class="grid" hidden>
+<section class="pilot"><details open><summary>角色本身 · 身份、性格和关系</summary>
 <label>身份与外貌<textarea id="roleText" rows="4" maxlength="6000"></textarea></label>
 <label>性格与情绪<textarea id="temperText" rows="4" maxlength="1200"></textarea></label>
 <label>群友关系<textarea id="friendsText" rows="4" maxlength="1200"></textarea></label></details>
-<details><summary>怎么聊天 · 语气、接梗和上下文</summary>
+<p>保存角色卡会保留记忆和群聊记录。</p></section>
+<section class="pilot"><details open><summary>怎么聊天 · 语气、接梗和上下文</summary>
 <label>理解上下文<textarea id="contextText" rows="5" maxlength="1200"></textarea></label>
 <label>措辞与节奏<textarea id="voiceText" rows="4" maxlength="1200"></textarea></label>
 <label>昵称与玩笑<textarea id="jokesText" rows="4" maxlength="1200"></textarea></label>
@@ -44,8 +44,9 @@
 <label>遇到越界请求时的回应<textarea id="refusalText" rows="4" maxlength="1200"></textarea></label>
 <small>可以单独调整拒绝时的语气。所有角色卡分段合计最多 12000 字，包含分段标题。</small>
 </details>
-<details open><summary>接话频率与冷场</summary>
-<label>普通消息关注度　<output id="level"></output><input type="range" min="0" max="100" step="5" id="talk"></label>
+</section></div>
+<div data-page="2" class="grid" hidden>
+<section class="pilot"><h2>什么时候接话</h2><label>普通消息关注度　<output id="level"></output><input type="range" min="0" max="100" step="5" id="talk"></label>
 <small><span id="chance"></span> 麦麦按批判断，查看后可以保持沉默。设为 0 会静默接收，可能连 @ 也不回复。
 </small>
 <label><input type="checkbox" id="atReply"> 优先回应 @大肥鱼</label>
@@ -56,137 +57,28 @@
 <label>群友停止发言后　<select id="silence"><option value="auto">麦麦原生 · 按聊天节奏回看</option><option value="fixed">MaiShore · 等指定分钟再看</option><option value="off">关闭冷场回看和等待唤醒</option></select></label>
 <label id="duration">最后一位群友说完后等几分钟（1–1440）<input type="number" id="minutes" min="1" max="1440"></label>
 <div class="example" id="quietExample"></div>
-<h3>她能连发几条？</h3>
-<label>一段回答最多分成几个气泡　<select id="split"></select></label>
+</section>
+<section class="pilot"><h2>她能连发几条？</h2><label>一段回答最多分成几个气泡　<select id="split"></select></label>
 <label>群友再次发言前，她总共能发几个气泡　<select id="burst"></select></label>
 <div id="burstExample" class="example" aria-live="polite"></div>
 <small>任何群友发言，计数都从头开始。单独发图也算一个气泡。达到上限后，麦麦仍可能思考并消耗模型调用，多出的消息不会发到群里。</small>
-<h3>她多久能发一次图？</h3>
-<label>两张图最少间隔几分钟（0–1440）<input type="number" id="pictureGap" min="0" max="1440"></label>
-<small>本房间两次发图的最小间隔，0 表示不限制。全部房间的总概率在下方「大肥鱼的共享图库」设置。</small>
-<label>参考最近多少条群消息<input id="contextCount" type="number" min="5" max="150"></label>
+</section></div>
+<section data-page="3" class="pilot" hidden><h2>记忆与学习</h2><label>参考最近多少条群消息<input id="contextCount" type="number" min="5" max="150"></label>
 <label><input type="checkbox" id="learnStyle"> 学习群友的说话方式</label>
 <label><input type="checkbox" id="learnJargon"> 学习群内梗和黑话</label>
-</details>
-<details><summary>全部房间共用的向量服务 · <span id="vecStatus">正在读取</span></summary>
-<p><label><input id="vecEnabled" type="checkbox"> 启用千问向量与长期记忆</label>此处只共享模型服务和密钥，不共享记忆库。记忆文本和检索词会交给阿里云百炼转成 1024 维向量。仅支持北京兼容接口，变更向量设置后请重启服务。</p>
-<label>服务地址<input type="url" placeholder="https://…" id="vecUrl"></label>
-<label>模型名称<input id="vecName" maxlength="128"></label>
-<label>API 密钥<input type="password" id="vecKey" autocomplete="new-password" placeholder="暂时留空"></label>
-<small>密钥仅在本机加密保存。留空保留原值。</small><p><button id="checkVector">测试当前连接</button> <small id="vectorResult" role="status"></small></p>
-</details>
-<button id="saveSettings" disabled>保存配置</button> <small id="settingsNotice" role="status"></small>
-<details style="margin-top:16px"><summary>本房间数据管理</summary>
-<p>重置会清除麦麦的会话、人物画像、学到的表达和记忆，保留房间聊天记录及性格配置。删除房间还会清除其聊天记录并使邀请码失效。</p>
-<button id="resetBot" class="secondary">重置本房间记忆</button>
-<button id="deleteBot" class="danger">删除本房间</button></details>
-</fieldset>
-<script>
-window.addEventListener('DOMContentLoaded',()=>{
-const el=id=>document.getElementById(id),btn=el('saveSettings'),note=el('settingsNotice')
-const fields=['roleText','temperText','friendsText','contextText','voiceText','jokesText','abilityText','privacyText','secretText','actionText','refusalText','behaviorText','replyText','talk','mention','atReply','debounce','steer','silence','minutes','split','burst','pictureGap','contextCount','learnStyle','learnJargon','vecName','vecUrl','vecKey','vecEnabled']
-el('talk').oninput=()=>{
- const t=Number(el('talk').value)
- el('level').value=t+'%'
- el('chance').textContent='基础查看概率约 '+Number((t*t/100).toFixed(2))+'%。'
-}
-const split=el('split'),burst=el('burst')
-burst.add(new Option('不限','0'))
-for(let i=1;i<=10;i++){
- if(i<=6)split.add(new Option(i===1?'不拆分':i+' 个气泡',i))
- burst.add(new Option(i+' 个气泡后等群友说话',i))
-}
-function preview(){
- const mode=el('silence').value
- el('duration').hidden=mode!=='fixed'
- el('quietExample').textContent=mode==='auto'
-  ?'例如群友平均每 2 分钟说一句，突然安静了，麦麦可能在约 2 分钟后回看一次。她会综合当前和上一轮的聊天间隔，也可以自己决定等一会儿再看。'
-  :mode==='fixed'?'群友最后一句话后等 '+el('minutes').value+' 分钟，按关注度尝试回看一次。中途有人说话就重新计时。到点不保证发言，也不会一直循环。'
-  :'不因为冷场或等待到期而唤醒大肥鱼。已经在写的回复仍能发出。'
- if(mode==='auto')el('quietExample').textContent+=' 普通消息关注度也影响冷场回看。回看后可以保持沉默。'
- const n=Number(burst.value)
- if(n&&Number(split.value)>n)split.value=burst.value
- for(const opt of split.options)opt.disabled=n>0&&Number(opt.value)>n
- const parts=Number(split.value)>1?['好呀','我也去']:['好呀，我也去']
- const example=el('burstExample')
- example.innerHTML='<b>假如群里只有你和大肥鱼</b><span class="friend">你　周末去海边吗？</span>'
- for(const text of parts){
-  const line=document.createElement('span');line.textContent='大肥鱼　'+text;example.append(line)
- }
- const left=n-parts.length
- const follow=document.createElement('span')
- follow.textContent=n&&left===0?'暂不发送　记得带伞！':'大肥鱼　记得带伞！'
- if(n&&left===0)follow.className='muted'
- example.append(follow)
- example.append(n?'第一段用了 '+parts.length+' 个气泡。'+(left?'你还没接话，她最多还能发 '+left+' 个。':'她要等你或其他群友说话，才能再发。'):'即使你还没回，她也可以继续补充。不限条数并不会让她自动一直说话。')
 
-}
-for(const id of ['burst','split','silence','minutes','pictureGap'])el(id).oninput=preview
-el('silence').onchange=preview
-const selector=el('aiRoom'),fieldsBox=el('roomFields')
-let busy=false,version=0
-async function loadRooms(){
- const seq=++version
- const res=await fetch('/instances',{headers})
- if(!res.ok)throw Error()
- const list=await res.json()
- if(busy||seq!==version)return
- const old=selector.value
- if(JSON.stringify(list.map(r=>r.uuid))!==JSON.stringify(Array.from(selector.options,o=>o.value))){
-  selector.replaceChildren(...list.map(r=>new Option(r.name,r.uuid)))
-  if(list.some(r=>r.uuid===old))selector.value=old
- }
- const current=list.find(r=>r.uuid===selector.value)
- el('roomStatus').textContent=current?((current.online?'已连接':current.waiting?'启动或重连中':'待机')+' · 房间 ID '+current.uuid):'请先在下方新建聊天室'
- if(!current){fieldsBox.disabled=true;selector.replaceChildren(new Option('暂无房间',''));return}
- if(old!==selector.value)await sync(false)
-}
-function pending(value){
- busy=value;selector.disabled=value;fieldsBox.disabled=value
-}
-async function change(action){
- if(busy||!selector.value)return
- const name=selector.selectedOptions[0].text
- if(prompt((action==='reset'?'重置本房间 AI 记忆，保留聊天和性格。':'永久删除房间、聊天和 AI 记忆。')+'请输入房间名确认：'+name)!==name)return
- pending(true);note.textContent='处理中…'
- try{
-   const res=await fetch('/room-'+action,{method:'POST',headers:{...headers,'X-Room':selector.value},body:name})
-   if(!res.ok)throw Error()
-   if(action==='delete')location.reload()
-   else note.textContent='已清空本房间记忆，下一条消息将启动新实例。'
- }catch{note.textContent='操作未完成，请刷新核对。'}finally{pending(false)}
-}
-el('resetBot').onclick=()=>change('reset')
-el('deleteBot').onclick=()=>change('delete')
-selector.onchange=()=>sync(false)
-async function sync(save){
- if(busy||!selector.value)return
- pending(true)
- btn.disabled=true
- try{
- if(save)preview()
- const values=Object.fromEntries(fields.map(id=>[id,el(id).type==='checkbox'?el(id).checked:el(id).value]))
- const res=await fetch('/settings',{headers:{...headers,'X-Room':selector.value},method:save?'POST':'GET',body:save?JSON.stringify(values):undefined})
- if(!res.ok)throw Error()
- const data=await res.json()
- for(const id of fields)if(id!=='vecKey')el(id)[el(id).type==='checkbox'?'checked':'value']=data[id]
- el('vecStatus').textContent=data.activeVector?'已启用 · 1024 维':'已关闭';el('vecKey').value='';el('vecKey').placeholder=data.hasKey?'已加密保存':'暂时留空'
- el('talk').oninput();el('silence').onchange()
- note.textContent=save?'已保存。向量设置重启后生效。':''
- btn.disabled=false
- }catch{note.textContent='未完成，请检查输入内容或刷新页面。';btn.disabled=!save}finally{pending(false);if(btn.disabled)fieldsBox.disabled=true}
-}
-el('checkVector').onclick=async()=>{
- const check=el('checkVector'),out=el('vectorResult')
- check.disabled=true;out.textContent='测试中…'
- try{
-  const res=await fetch('/vector-check',{headers,method:'POST'})
-  out.textContent=res.ok?'连接正常 · '+(await res.json()).dimension+' 维':res.status===409?'未启用，保存后请重启服务':'连接失败，请检查地址或密钥'
- }catch{out.textContent='本地服务未连接'}finally{check.disabled=false}
-}
-btn.onclick=()=>sync(true)
-const reload=()=>loadRooms().catch(()=>el('roomStatus').textContent='读取失败，请刷新页面')
-reload();setInterval(reload,3000)
-})
-</script>
-</section>
+<p>这些设置只影响本房间。已有记忆不会因为关闭学习而清除。</p>
+<button class="link" data-tab="5">前往房间设置重置记忆 ›</button></section>
+<div data-page="4" class="grid" hidden>
+<section class="pilot"><h2>本房间发图</h2><label>两张图最少间隔几分钟（0–1440）<input type="number" id="pictureGap" min="0" max="1440"></label>
+
+<small>0 表示不限制。每张图的冷却、近期次数和概率递减按房间独立计算。</small>
+<div class="panel line"><span class="grow">全局发图概率</span><b id="globalRate"></b></div>
+<button class="link" data-global="galleryTab">管理共享图库 ›</button></section>
+<section><h2>本房间可用表情</h2><p>显示按已保存规则选中后能发出的概率，暂时受限的图片显示为 0%。</p><div id="availability"></div></section></div>
+<section class="pilot" data-page="5" hidden><h2>房间设置</h2>
+<p id="uuidText"></p>
+<div class="member"><div class="grow"><h3>重置大肥鱼的记忆</h3><p>清除麦麦会话、人物画像、表达和记忆，保留房间成员、聊天记录和角色卡。</p></div><button id="resetBot" class="danger">重置记忆</button></div>
+<div class="member"><div class="grow"><h3>永久删除聊天室</h3><p>删除消息、成员关系和 AI 实例，邀请码立即失效。</p></div><button id="deleteBot" class="danger">删除房间</button></div></section>
+</fieldset>
+<div class="save" id="saveBar" hidden><button class="primary" id="saveSettings" disabled>保存本房间设置</button><span id="settingsNotice" role="status"></span></div>

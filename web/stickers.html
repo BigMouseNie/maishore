@@ -1,4 +1,4 @@
-<section class="pilot" id="gallery">
+<section class="pilot" id="gallery" hidden>
 <style>
 #gallery .piece{margin:16px 0;padding:16px;border:1px solid #dbe3f1;border-radius:15px}
 #gallery .picRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -35,7 +35,7 @@
 <div class="controls">
 <label>全部聊天室的发图总概率　<output id="pictureRate"></output>
 <input type="range" min="0" max="100" step="1" value="100" id="pictureChance" disabled></label>
-<p id="pictureExample"></p><button id="setRate" disabled>保存总概率</button> <small id="rateNote" role="status"></small>
+<p id="pictureExample"></p><button class="primary" id="setRate" disabled>保存总概率</button> <small id="rateNote" role="status"></small>
 </div>
 <template id="picTemplate">
 <div class="piece">
@@ -66,10 +66,10 @@
 </details>
 </div>
 </template>
-<h3>添加图片</h3>
+<details id="upload"><summary>＋ 添加图片</summary>
 <small>最多 64 张，每张不超过 5 MB，支持 PNG、JPEG、WebP 和 GIF。图片留在本机，模型只看到选图所需的文字。</small>
 <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" id="picFile">
-<div id="picDraft"></div>
+<div id="picDraft"></div></details>
 <small role="status" id="picStatus"></small>
 <input id="picSearch" type="search" placeholder="搜索表情名称、情绪和场景" aria-label="搜索共享图库">
 <div id="picList"></div>

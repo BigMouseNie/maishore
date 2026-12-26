@@ -1,38 +1,118 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><title>MaiShore 管理台</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MaiShore 管理台</title>
 <style>
-*{box-sizing:border-box}body{max-width:760px;margin:7vh auto;padding:0 24px;background:#f3f6fc;color:#172642;font:16px system-ui}header,form,article{display:flex;align-items:center;gap:12px}img{width:64px;border-radius:22px}h1{margin:0;font-size:26px}small,footer{line-height:1.9;color:#526482;font-size:14px}form{margin:36px 0 24px}input,button,a{font:inherit;font-size:15px;border:0;border-radius:12px;padding:13px 18px}input{min-width:0;flex:1;border:1px solid #dbe3f1}button,a{background:#405add;color:white;cursor:pointer;text-decoration:none}button:disabled{opacity:.5;cursor:default}article{background:white;border-radius:18px;margin:12px 0;padding:20px;box-shadow:0 3px 13px #24477c08}b{flex:1;overflow-wrap:anywhere}article button{background:#edf1ff;color:#344ebc}footer{margin-top:26px}
-[hidden]{display:none!important}
-nav,.toolbar,.actions{display:flex;gap:10px;align-items:center}nav{margin:28px 0 20px;border-bottom:1px solid #dbe3f1}
-nav button{background:none;border-radius:0;color:#526482;border-bottom:3px solid transparent}
-nav button[aria-pressed=true]{color:#304fc7;border-color:#405add;font-weight:bold}
-#roomPanel form{margin-top:20px}
-#usersPanel,dialog{background:white;border-radius:18px;padding:22px}
-h2{font-size:20px;margin:0 0 14px}dialog{width:min(420px,95vw);border:0;color:inherit}
-dialog::backdrop{background:#12264666}dialog form{display:block;margin:0}dialog input{width:100%;margin:10px 0 18px}
-.actions{justify-content:flex-end}.secondary{background:#eef2fa;color:#324976}
-.danger{color:#a12624;background:#fff0ec;padding:9px 14px}
-#removeUser{background:#b42b2a;color:white}#removeUser:disabled{opacity:.4}
-.tableWrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left;min-width:540px}
-th,td{padding:14px 8px;border-bottom:1px solid #e9edf4;max-width:170px;overflow-wrap:anywhere}
+*{box-sizing:border-box}body{margin:0;background:#f5f7fc;font:14px/1.6 "Microsoft YaHei UI",system-ui,sans-serif;color:#182843;--accent:#355be0;--muted:#6c7894;--line:#e4e9f3}
+button,select,input,textarea{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;border-radius:9px;padding:9px 14px;transition:background .15s}button:hover{background:#eaf0ff}button:focus-visible{outline:2px solid #5269e1}
+aside{position:fixed;inset:0 auto 0 0;width:240px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:26px 17px;overflow:auto}
+.brand,.line,.member,nav,.logo,.side,.scope{display:flex;align-items:center;gap:12px}.brand{font:bold 24px system-ui;margin:0 8px 38px;letter-spacing:-1px}
+.logo{background:#315be2;color:#fff;justify-content:center;border-radius:13px;width:39px;height:39px}.logo svg{width:30px}
+small,.muted,.group{color:var(--muted);font-size:13px}.group{display:flex;align-items:center;justify-content:space-between;margin:0 10px 12px;font-size:12px;font-weight:bold;letter-spacing:1.5px}
+.group button{padding:1px 6px;font-size:19px;line-height:1.2}.side{width:100%;text-align:left;margin-bottom:5px;padding:11px 12px;min-height:46px;font-weight:500}
+.side.active{background:#eaf0ff;color:#2950ce;font-weight:bold}.side span,.icon{display:inline-grid;place-items:center;border-radius:9px;width:31px;height:31px;background:#e0e8ff;color:#3356ce;font-weight:bold;font-size:15px}.side .c1{background:#e0f5ee;color:#107765}
+hr{border:none;border-top:1px solid var(--line);margin:24px 6px}.side svg,button svg{width:19px;height:19px;color:inherit}
+.bottom{margin-top:auto;padding:20px 10px 0}.bottom img{width:36px;border-radius:50%}.grow{flex:1}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#16ab87;margin-right:6px}
+main{margin-left:240px}.top{padding:16px 4%;border-bottom:1px solid var(--line);background:white;display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:13px}
+.tag{display:inline-block;background:#e4f7f0;color:#168265;border-radius:24px;padding:3px 10px;font-size:12px}.idle{background:#fff4d9;color:#98610d}
+article{padding:30px 4% 60px;max-width:1280px;margin:auto}h1,h2,h3,p{margin:0}h1{letter-spacing:-.7px;font-size:27px}h2{font-size:17px}h3{font-size:15px}p{color:var(--muted);margin-top:5px;font-size:13px}
+nav{gap:25px;border-bottom:1px solid #dbe2ef;margin:22px 0;overflow:auto;white-space:nowrap}nav button{border-radius:0;padding:10px 3px 13px;color:#596981;border-bottom:3px solid transparent;font-size:15px}
+nav button.active{color:var(--accent);border-color:var(--accent);font-weight:bold}
+.primary,.outline{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--accent);color:white;font-weight:500}.primary:hover{background:#234ad0}.outline{border:1px solid #d7dfef;background:white;color:#3451b2}.link{color:var(--accent);font-size:13px;padding:6px}
+.cards,.grid{display:grid;gap:18px}.cards{grid-template-columns:repeat(3,1fr);margin-bottom:18px}.grid{grid-template-columns:1.14fr 1fr;align-items:start}
+section{background:white;border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 3px 9px #31487d04;min-width:0}
+.cards section{padding:18px 21px}.number{font-size:29px;font-weight:bold;margin-top:8px;line-height:1.35}.number small{font-size:14px;font-weight:400}
+.member{padding:15px 0;border-bottom:1px solid #edf0f6}.member:last-child{border:none;padding-bottom:1px}
+.member img,.pic{width:43px;height:43px;border-radius:12px;object-fit:contain}.pic{display:grid;place-items:center;background:#e5ebff;color:#355be0;font-weight:bold}
+code{font-size:18px;letter-spacing:.4px;font-weight:600}.panel{padding:14px 16px;background:#f4f7fe;border-radius:12px;margin-top:14px}.stack{display:grid;gap:18px}
+.scope{background:#edf2ff;border-radius:11px;padding:12px 16px;color:#3857b5;margin:16px 0;font-size:13px}
+label{display:block;font-weight:bold;margin:14px 0}input,select,textarea{border:1px solid #dce2ee;border-radius:10px;background:#fafbfe;width:100%;display:block;padding:10px;margin-top:7px;font-weight:400}textarea{resize:vertical}
+input[type=range]{padding:0;accent-color:var(--accent)}input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--accent)}.danger{color:#b5272d;background:#fff0ee}
+#toast{position:fixed;bottom:24px;left:55%;transform:translateX(-50%);padding:12px 24px;background:#14274b;color:white;border-radius:12px;box-shadow:0 10px 24px #15264726;z-index:5}
+@media(max-width:950px){aside{width:196px;padding:20px 10px}main{margin-left:196px}.grid{grid-template-columns:1fr}.cards{gap:8px}.cards section{padding:12px}nav{gap:11px}.brand{font-size:21px}}
+@media(max-width:700px){aside{position:static;width:auto;padding:10px;display:block}.brand{font-size:18px;margin:0 0 7px}.bottom,hr,.group{display:none}.side{display:inline-flex;width:auto;padding:5px;gap:5px;font-size:12px;min-height:30px}.side span{display:none}main{margin:0}.cards{grid-template-columns:repeat(2,1fr)}.cards section:last-child{grid-column:span 2}.top{font-size:11px}.line{flex-wrap:wrap}article{padding-top:16px}.number{font-size:23px}}
+
+[hidden]{display:none!important}button:disabled{cursor:default;opacity:.55}
+.side span,.pic{flex:none}.side,.member,h1,.top,.panel{overflow-wrap:anywhere}
+.side svg{flex:none}fieldset{margin:0;padding:0;border:none;min-width:0}
+#state{margin:12vh auto;width:fit-content}.toolbar,.actions,.save{display:flex;gap:12px;align-items:center}
+.actions{justify-content:end;margin-top:18px}.secondary{background:#edf2ff;color:#304fb9}
+dialog{border:0;padding:26px;border-radius:18px;width:min(420px,94vw);color:inherit}dialog::backdrop{background:#12264666}
+.tableWrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;min-width:540px}
+th,td{padding:14px 8px;border-bottom:1px solid var(--line);max-width:170px;overflow-wrap:anywhere}
 th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
-#userNotice{display:block;margin-top:10px}#deleteTarget{overflow-wrap:anywhere;font-weight:bold}
+#userNotice,footer{display:block;margin-top:12px;color:var(--muted)}
+#members,.stack,.grid>*,.grow{min-width:0}#userSearch{flex:1;margin:0}
+.save{position:sticky;bottom:12px;background:white;border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-top:15px;box-shadow:0 4px 20px #1d387311}
+#settingsNotice,#vectorNote{color:var(--accent)}
+#availability{max-height:58vh;overflow:auto;padding-right:8px}
+#availability img{background:#f4f7fe}
+#workspace .pilot{margin:0}.pilot details+details{margin-top:14px}
+#rooms .side[aria-current=true]{background:#eaf0ff;color:#2950ce;font-weight:bold}
+#settingsNotice:empty{display:none}
+@media(max-width:700px){.group{display:flex;justify-content:start;gap:10px;margin:5px}.top{gap:10px}nav{gap:16px}#rooms{display:flex;overflow:auto}#rooms button{flex:none}section{padding:15px}}
 </style>
-<header><img src="/avatar.jpg"><div><h1>MaiShore 管理台</h1><small id="state">正在验证管理员…</small></div></header>
+<p id="state">正在验证管理员…</p>
 <div id="workspace" hidden>
-<nav><button id="roomTab" aria-pressed="true">聊天室</button><button id="userTab" aria-pressed="false">用户管理</button></nav>
-<section id="roomPanel">
-<form id="create"><input id="titleInput" required maxlength="24" placeholder="给新聊天室起个名字"><button>＋ 新建聊天室</button></form>
-<div id="rooms"></div>
+<aside><div class="brand"><div class="logo"><svg viewBox="0 0 48 48"><path d="M3 24Q10 12 26 18L33 23Q33 14 45 12Q44 23 37 25Q41 30 45 31Q35 36 31 29Q17 43 3 24" fill="white"/><circle cx="13" cy="24" r="2" fill="#315be2"/></svg></div>MaiShore</div>
+<div class="group">聊天室 <button id="addRoom" title="新建聊天室" aria-label="新建聊天室">＋</button></div>
+<div id="rooms"></div><hr>
+<div class="group">全局管理</div><button class="side" id="userTab" data-global="userTab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0a4 4 0 0 1 8 0 M17 4q6 3 0 6 M19 14q4 1 3 6"/></svg>用户账号</button>
+<button class="side" id="galleryTab" data-global="galleryTab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3H21V21H3Z M3 17l6-6 5 5 3-3 4 4 M16 7h.1v.1H16z"/></svg>共享图库</button>
+<button class="side" id="modelTab" data-global="modelTab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16v5H4z M4 14h16v5H4z M8 7.5h1 M8 16.5h1"/></svg>模型服务</button>
+
+<div class="bottom line"><img src="/avatar.jpg" alt=""><div>本机管理员<br><small>Windows · 本机服务</small></div></div>
+</aside>
+<main>
+<div class="top"><span id="crumb"></span><span class="tag" id="connection">本机服务</span></div>
+<article>
+<div class="line"><h1 id="heading"></h1><span class="tag" id="roomStatus"></span><div class="grow"></div>
+<button class="outline" id="copyCode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/></svg><span>复制邀请码</span></button></div>
+<div id="empty" hidden><p>新建一个聊天室，邀请朋友一起聊天。</p><br><button class="primary" id="firstRoom">＋ 新建聊天室</button></div>
+<div id="roomPanel">
+<nav><button data-tab="0">概览</button><button data-tab="1">角色</button><button data-tab="2">接话</button><button data-tab="3">记忆与学习</button><button data-tab="4">表情</button><button data-tab="5">房间设置</button></nav>
+<div id="overview" data-page="0">
+<div class="cards">
+<section><div class="line"><span class="muted grow">群成员</span><button class="link" id="showMembers">本房间 ›</button></div><div class="number"><span id="memberCount"></span> <small>人</small></div></section>
+<section><div class="line"><span class="muted grow">大肥鱼关注度</span><button class="link" data-tab="2">接话 ›</button></div><div class="number"><span id="attention">—</span> <small>%</small></div></section>
+<section><div class="line"><span class="muted grow">表情间隔</span><button class="link" data-tab="4">表情 ›</button></div><div class="number" id="interval"></div></section>
+</div>
+<div class="grid"><div class="stack">
+<section><div class="line"><h2 class="grow">本房间的大肥鱼</h2><button class="link" data-tab="1">编辑角色 ›</button></div>
+<div class="member"><img src="/avatar.jpg" alt=""><div><h3>大肥鱼</h3><small>DeepSeek · 独立记忆</small></div></div>
+<div class="panel" id="temper"></div><br>
+<div class="line"><small class="grow">接话节奏</small><span id="pace"></span></div>
+<div class="line"><small class="grow">一次回复</small><span id="bubbles"></span></div></section>
+<section><h2>邀请朋友</h2><div class="panel line"><code id="invite" class="grow"></code><button class="link" id="rotate">换码</button></div>
+<p>在 MaiShore.exe 中输入邀请码即可加入。换码不影响已有成员。</p></section>
+</div>
+<section id="members"><h2>房间成员</h2><div id="people"></div><p>这里只显示当前房间的成员。</p><button class="link" data-global="userTab">管理全部账号 ›</button></section>
+</div>
+<p>首次收到消息时启动本房间的麦麦。普通消息和提问都可能发给 DeepSeek 和百炼并产生费用。</p>
+</div>
 <!-- SETTINGS -->
+</div>
+<section id="models" class="pilot" hidden>
+<div class="member"><span class="pic">D</span><div><h2>DeepSeek Flash</h2><p>聊天与发言判断 · 使用启动时配置的凭据</p></div></div>
+<fieldset id="vectorFields" disabled><br><h2>千问向量 <small id="vecStatus"></small></h2>
+<p><label><input id="vecEnabled" type="checkbox"> 启用千问向量与长期记忆</label>此处只共享模型服务和密钥，不共享记忆库。记忆文本、表情描述和各房间最近最多 3 条群友消息会交给阿里云百炼转成 1024 维向量。仅支持北京兼容接口，变更向量设置后请重启服务。</p>
+<label>服务地址<input type="url" placeholder="https://…" id="vecUrl"></label>
+<label>模型名称<input id="vecName" maxlength="128"></label>
+<label>API 密钥<input type="password" id="vecKey" autocomplete="new-password" placeholder="暂时留空"></label>
+<small>密钥仅在本机加密保存。留空保留原值。</small><p><button id="checkVector">测试当前连接</button> <small id="vectorResult" role="status"></small></p>
+
+<br><button class="primary" id="saveVector">保存模型设置</button></fieldset><p id="vectorNote" role="status"></p></section>
+
 <!-- STICKERS -->
-</section>
 <section id="usersPanel" hidden>
-<h2>注册用户</h2>
+<h2>所有注册账号</h2>
 <div class="toolbar"><input id="userSearch" type="search" placeholder="搜索账号、昵称或固定 ID" aria-label="搜索用户"><button id="reloadUsers" class="secondary">刷新</button></div>
 <small id="userNotice" role="status"></small>
 <div class="tableWrap"><table><thead><tr><th>昵称</th><th>登录账号</th><th>固定 ID</th><th>有效登录数</th><th>操作</th></tr></thead><tbody id="userRows"></tbody></table></div>
 <footer>有效登录数包括尚未过期的登录，不能用来判断是否在线。</footer>
 </section>
+
+</article></main>
+<dialog id="newRoom"><form id="create"><h2>新建聊天室</h2><label>房间名称<input id="titleInput" required maxlength="24" placeholder="例如，周末游戏局"></label>
+<p id="createNote"></p><div class="actions"><button type="button" id="cancelCreate">取消</button><button class="primary">创建房间</button></div></form></dialog>
 <dialog id="deleteDialog"><form id="deleteForm">
 <h2>永久删除这个账号？</h2><p id="deleteTarget"></p>
 <p>所有设备上的账号登录将失效。群消息和 AI 已有记忆会保留。用户仍可重新注册，届时会分配新 ID。</p>
@@ -47,14 +127,6 @@ if(location.hash){
 }
 const headers={'X-Panel':sessionStorage.panel||''}
 let users=[],targetUser
-function showPanel(showUsers){
- roomPanel.hidden=showUsers;usersPanel.hidden=!showUsers
- roomTab.setAttribute('aria-pressed',String(!showUsers))
- userTab.setAttribute('aria-pressed',String(showUsers))
- if(showUsers)loadUsers()
-}
-roomTab.onclick=()=>showPanel(false)
-userTab.onclick=()=>showPanel(true)
 function renderUsers(){
  const term=userSearch.value.trim().toLowerCase()
  const matches=users.filter(u=>[u.nick,u.login,u.uid].some(s=>s.toLowerCase().includes(term)))
@@ -100,46 +172,289 @@ deleteForm.onsubmit=async e=>{
  }catch{deleteDialog.close();alert('未确认删除结果，请刷新用户列表核对。')}
  finally{confirmId.disabled=cancelDelete.disabled=false}
 }
-let previous=''
-async function refresh(){
- try{
- const res=await fetch('/rooms',{headers})
- if(res.status===403){workspace.hidden=true;state.textContent='请在服务电脑上双击 start.bat 打开管理员页面';rooms.replaceChildren();return}
- if(!res.ok)throw Error()
- const info=await res.json()
- workspace.hidden=false
- state.textContent=info.status
- const key=JSON.stringify(info.rooms)
- if(previous===key)return
- previous=key;rooms.replaceChildren()
- for(const [name,code,uuid] of info.rooms){
-  const row=document.createElement('article')
-  row.innerHTML='<b></b><code style="letter-spacing:1px"></code><button>复制邀请码</button><button class="secondary">换码</button>'
-  row.firstChild.textContent=name
-  const formatted=code.match(/.{4}/g).join('-')
-  row.querySelector('code').textContent=formatted
-  const btn=row.querySelector('button')
-  btn.onclick=async()=>{
-    try{await navigator.clipboard.writeText(formatted);btn.textContent='已复制';setTimeout(()=>btn.textContent='复制邀请码',1500)}
-    catch{prompt('复制本房间邀请码',formatted)}
-  }
-  row.lastChild.onclick=async()=>{
-    if(!confirm('更换「'+name+'」的邀请码？旧码立即失效，已加入的成员不受影响。'))return
-    try{
-     const res=await fetch('/room-code',{method:'POST',headers:{...headers,'X-Room':uuid},body:name})
-     if(!res.ok)throw Error()
-     await refresh()
-    }catch{alert('请刷新后确认邀请码')}
-  }
-  rooms.append(row)
- }
- }catch{state.textContent='本机服务已停止，请重新启动并刷新';previous='';rooms.replaceChildren()}
+const el=id=>document.getElementById(id),btn=el('saveSettings'),note=el('settingsNotice')
+const fields=['roleText','temperText','friendsText','contextText','voiceText','jokesText','abilityText','privacyText','secretText','actionText','refusalText','behaviorText','replyText','talk','mention','atReply','debounce','steer','silence','minutes','split','burst','pictureGap','contextCount','learnStyle','learnJargon']
+el('talk').oninput=()=>{
+ const t=Number(el('talk').value)
+ el('level').value=t+'%'
+ el('chance').textContent='基础查看概率约 '+Number((t*t/100).toFixed(2))+'%。'
 }
+const split=el('split'),burst=el('burst')
+burst.add(new Option('不限','0'))
+for(let i=1;i<=10;i++){
+ if(i<=6)split.add(new Option(i===1?'不拆分':i+' 个气泡',i))
+ burst.add(new Option(i+' 个气泡后等群友说话',i))
+}
+function preview(){
+ const mode=el('silence').value
+ el('duration').hidden=mode!=='fixed'
+ el('quietExample').textContent=mode==='auto'
+  ?'例如群友平均每 2 分钟说一句，突然安静了，麦麦可能在约 2 分钟后回看一次。她会综合当前和上一轮的聊天间隔，也可以自己决定等一会儿再看。'
+  :mode==='fixed'?'群友最后一句话后等 '+el('minutes').value+' 分钟，按关注度尝试回看一次。中途有人说话就重新计时。到点不保证发言，也不会一直循环。'
+  :'不因为冷场或等待到期而唤醒大肥鱼。已经在写的回复仍能发出。'
+ if(mode==='auto')el('quietExample').textContent+=' 普通消息关注度也影响冷场回看。回看后可以保持沉默。'
+ const n=Number(burst.value)
+ if(n&&Number(split.value)>n)split.value=burst.value
+ for(const opt of split.options)opt.disabled=n>0&&Number(opt.value)>n
+ const parts=Number(split.value)>1?['好呀','我也去']:['好呀，我也去']
+ const example=el('burstExample')
+ example.innerHTML='<b>假如群里只有你和大肥鱼</b><span class="friend">你　周末去海边吗？</span>'
+ for(const text of parts){
+  const line=document.createElement('span');line.textContent='大肥鱼　'+text;example.append(line)
+ }
+ const left=n-parts.length
+ const follow=document.createElement('span')
+ follow.textContent=n&&left===0?'暂不发送　记得带伞！':'大肥鱼　记得带伞！'
+ if(n&&left===0)follow.className='muted'
+ example.append(follow)
+ example.append(n?'第一段用了 '+parts.length+' 个气泡。'+(left?'你还没接话，她最多还能发 '+left+' 个。':'她要等你或其他群友说话，才能再发。'):'即使你还没回，她也可以继续补充。不限条数并不会让她自动一直说话。')
+
+}
+for(const id of ['burst','split','silence','minutes','pictureGap'])el(id).oninput=preview
+el('silence').onchange=preview
+el('checkVector').onclick=async()=>{
+ const check=el('checkVector'),out=el('vectorResult')
+ check.disabled=true;out.textContent='测试中…'
+ try{
+  const res=await fetch('/vector-check',{headers,method:'POST'})
+  out.textContent=res.ok?'连接正常 · '+(await res.json()).dimension+' 维':res.status===409?'未启用，保存后请重启服务':'连接失败，请检查地址或密钥'
+ }catch{out.textContent='本地服务未连接'}finally{check.disabled=false}
+}
+const pages={userTab:usersPanel,galleryTab:gallery,modelTab:models}
+const roomHeaders=()=>({...headers,'X-Room':current.uuid})
+let list=[],current=null,tab=0,globalTab='',busy=false,dirty=false,config=null,sequence=0
+let roomSignature='',memberSignature=''
+async function request(path,options={}){
+ const r=await fetch(path,{headers,...options})
+ if(!r.ok)throw Error(String(r.status))
+ return r.json()
+}
+function item(title,detail,tail=''){
+ const row=document.createElement('div')
+ row.className='member'
+ row.innerHTML='<span class="pic"></span><div class="grow"><h3></h3><small></small></div><small></small>'
+ row.firstChild.textContent=Array.from(title)[0]
+ row.querySelector('h3').textContent=title
+ row.querySelector('small').textContent=detail
+ row.lastChild.textContent=tail
+ return row
+}
+function overviewData(){
+ const c=config
+ attention.textContent=c?.talk??'—'
+ interval.textContent=c?(c.pictureGap?c.pictureGap+' 分钟':'不限'):'—'
+ temper.textContent=c?(c.temperText||c.roleText).slice(0,145):'正在读取…'
+ pace.textContent=c?el('debounce').selectedOptions[0].text:'—'
+ bubbles.textContent=c?'最多 '+c.split+' 个气泡':'—'
+}
+function showRoom(){
+ if(!current)return
+ const r=current
+ roomStatus.textContent=r.online?'● 运行中':r.waiting?'启动或重连中':'待机'
+ roomStatus.classList.toggle('idle',!r.online)
+ invite.textContent=r.code.match(/.{4}/g).join('-')
+ uuidText.textContent='房间 UUID　'+r.uuid
+ const sig=JSON.stringify(r.members)
+ if(memberSignature===sig)return
+ memberSignature=sig
+ memberCount.textContent=r.members.length
+ people.replaceChildren(...r.members.map(([uid,nick])=>item(nick,'ID　'+uid)))
+ if(!r.members.length)people.textContent='还没有成员，复制邀请码邀请朋友加入吧。'
+}
+function bar(){
+ btn.hidden=tab===5||!config
+ saveBar.hidden=!note.textContent&&(!tab||tab===5)
+}
+function draw(){
+ const local=!globalTab
+ roomPanel.hidden=!local||!current
+ empty.hidden=!local||!!current
+ roomStatus.hidden=copyCode.hidden=roomPanel.hidden
+ heading.textContent=local?(current?.name??'聊天室'):el(globalTab).textContent
+ crumb.textContent='管理台　 /　 '+(local?'聊天室':'全局管理')+'　 /　 '+heading.textContent
+ for(const [key,page] of Object.entries(pages)){
+  page.hidden=globalTab!==key
+  el(key).classList.toggle('active',!page.hidden)
+ }
+ for(const b of rooms.children)b.setAttribute('aria-current',String(local&&b.dataset.uuid===current?.uuid))
+ for(const b of document.querySelectorAll('nav button'))b.classList.toggle('active',Number(b.dataset.tab)===tab)
+ for(const page of document.querySelectorAll('[data-page]'))page.hidden=Number(page.dataset.page)!==tab
+ showRoom()
+ bar()
+ if(local&&current&&tab===4)loadAvailability()
+ if(globalTab==='userTab')loadUsers()
+ if(globalTab==='modelTab'&&vectorFields.disabled&&!savingVector)vectorSync(false)
+ scrollTo(0,0)
+}
+function navigate(next=tab,global=''){
+ tab=next;globalTab=global
+ if(!dirty&&config)note.textContent=''
+ draw()
+}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>navigate(Number(b.dataset.tab)))
+document.querySelectorAll('[data-global]').forEach(b=>b.onclick=()=>navigate(tab,b.dataset.global))
+showMembers.onclick=()=>members.scrollIntoView({behavior:'smooth'})
+function selectRoom(uuid,reset=false){
+ if(busy)return
+ if(current&&current.uuid===uuid)return navigate(reset?0:tab)
+ if(dirty&&!confirm('切换后将放弃「'+current.name+'」未保存的设置，继续吗？'))return
+ current=list.find(r=>r.uuid===uuid)||null
+ sessionStorage.roomUUID=current?.uuid||''
+ config=null;dirty=false;btn.disabled=roomFields.disabled=true;note.textContent=''
+ roomFields.hidden=true
+ overviewData()
+ navigate(reset?0:tab)
+ if(current)sync(false)
+}
+async function refresh(){
+ const n=++sequence
+ try{
+  const data=await request('/dashboard')
+  if(n!==sequence||busy)return
+  list=data
+  workspace.hidden=false;state.hidden=true
+  connection.textContent='本机服务已连接';connection.classList.remove('idle')
+  const signature=JSON.stringify(list.map(r=>r.uuid))
+  if(signature!==roomSignature){
+   roomSignature=signature
+   rooms.replaceChildren(...list.map((r,i)=>{
+    const b=document.createElement('button')
+    b.className='side';b.dataset.uuid=r.uuid
+    const initial=document.createElement('span')
+    initial.className='c'+i%2;initial.textContent=Array.from(r.name)[0]
+    b.append(initial,r.name);b.onclick=()=>selectRoom(r.uuid)
+    return b
+   }))
+   for(const b of rooms.children)b.setAttribute('aria-current',String(!globalTab&&b.dataset.uuid===current?.uuid))
+  }
+  const old=list.find(r=>r.uuid===current?.uuid)
+  if(!old){
+   dirty=false
+   const desired=sessionStorage.roomUUID
+   if(!list.length&&!current){if(!globalTab&&empty.hidden)draw();return}
+   selectRoom((list.find(r=>r.uuid===desired)||list[0])?.uuid,true)
+  }else{current=old;showRoom()}
+ }catch(e){
+  connection.textContent='连接中断 · 自动重试中';connection.classList.add('idle')
+  if(e.message==='403'||workspace.hidden){
+   state.textContent='请在服务电脑上双击 start.bat 打开管理台';workspace.hidden=true;state.hidden=false
+  }
+ }
+}
+function pending(value){
+ busy=value;rooms.inert=addRoom.disabled=value;roomFields.disabled=btn.disabled=value||!config
+}
+roomFields.oninput=()=>{dirty=true;note.textContent='本房间有未保存的修改';bar()}
+async function sync(save){
+ if(busy||!current)return
+ pending(true)
+ try{
+  if(save)preview()
+  const values=Object.fromEntries(fields.map(id=>[id,el(id).type==='checkbox'?el(id).checked:el(id).value]))
+  const data=await request('/settings',{headers:roomHeaders(),method:save?'POST':'GET',body:save?JSON.stringify(values):undefined})
+  for(const id of fields)el(id)[el(id).type==='checkbox'?'checked':'value']=data[id]
+  config=data;dirty=false;roomFields.hidden=false
+  el('talk').oninput();preview();overviewData()
+  note.textContent=save?'已保存「'+current.name+'」的设置':''
+  if(tab===4)loadAvailability()
+ }catch{note.textContent=save?'保存失败，请检查本房间各项输入。':'读取失败，请刷新管理台重试。'}
+ finally{pending(false);bar()}
+}
+btn.onclick=()=>sync(true)
+copyCode.onclick=async()=>{
+ const code=invite.textContent
+ try{await navigator.clipboard.writeText(code);copyCode.lastChild.textContent='已复制';setTimeout(()=>copyCode.lastChild.textContent='复制邀请码',1400)}
+ catch{prompt('复制本房间邀请码',code)}
+}
+async function change(action){
+ if(busy||!current)return
+ const name=current.name
+ if(action==='code'){
+  if(!confirm('更换「'+name+'」的邀请码？旧码立即失效，已加入的成员不受影响。'))return
+ }else{
+  if(dirty)return alert('请先保存本房间的修改。')
+  if(prompt((action==='reset'?'重置本房间 AI 记忆，保留聊天和性格。':'永久删除房间、聊天和 AI 记忆。')+'请输入房间名确认：'+name)!==name)return
+ }
+ pending(true)
+ try{
+  await request('/room-'+action,{method:'POST',headers:roomHeaders(),body:name})
+  if(action==='reset'){note.textContent='已清空本房间记忆，下一条消息将启动新实例。';bar()}
+ }catch{alert('操作未完成，请刷新核对。')}
+ finally{pending(false);await refresh()}
+}
+rotate.onclick=()=>change('code')
+resetBot.onclick=()=>change('reset')
+deleteBot.onclick=()=>change('delete')
+addRoom.onclick=firstRoom.onclick=()=>{if(!busy){createNote.textContent='';newRoom.showModal();titleInput.focus()}}
+cancelCreate.onclick=()=>newRoom.close()
 create.onsubmit=async e=>{
  e.preventDefault()
- const res=await fetch('/rooms',{method:'POST',headers,body:titleInput.value.trim()})
- if(!res.ok)return alert('房间名重复或无效，请换一个名字')
- titleInput.value='';await refresh()
+ const name=titleInput.value.trim()
+ if(!name||busy)return
+ pending(true)
+ try{
+  await request('/rooms',{method:'POST',body:name})
+  titleInput.value='';newRoom.close()
+  pending(false)
+  await refresh()
+  const added=list.find(r=>r.name===name)
+  if(added)selectRoom(added.uuid,true)
+ }catch{createNote.textContent='创建失败，请检查房间名称是否重复。'}
+ finally{pending(false)}
 }
-refresh();setInterval(refresh,3000)
+let checkId=0,lastItems=''
+const thumbs=new IntersectionObserver(entries=>{
+ for(const {target,isIntersecting} of entries)if(isIntersecting){
+  thumbs.unobserve(target)
+  fetch('/sticker/'+target.dataset.id,{headers}).then(r=>{if(!r.ok)throw Error();return r.blob()}).then(blob=>{
+   if(target.isConnected)target.src=URL.createObjectURL(blob)
+  }).catch(()=>target.alt='无预览')
+ }
+})
+function clearImages(){
+ thumbs.disconnect()
+ for(const img of availability.querySelectorAll('img[src]'))URL.revokeObjectURL(img.src)
+ availability.replaceChildren()
+}
+async function loadAvailability(){
+ const n=++checkId,uuid=current.uuid
+ if(availability.dataset.room!==uuid){
+  clearImages();lastItems='';availability.dataset.room=uuid;globalRate.textContent='—'
+ }
+ try{
+  const data=await request('/availability',{headers:roomHeaders()})
+  if(n!==checkId||uuid!==current?.uuid)return
+  globalRate.textContent=data.rate+'%'
+  const sig=JSON.stringify(data.items)
+  if(sig===lastItems)return
+  lastItems=sig;clearImages()
+  for(const s of data.items){
+   const row=item(s.name,s.emotion,s.percent+'%')
+   const img=document.createElement('img')
+   img.dataset.id=s.id;img.alt=''
+   row.firstChild.replaceWith(img);availability.append(row);thumbs.observe(img)
+  }
+  if(!data.items.length)availability.textContent='共享图库没有已启用的表情。'
+ }catch{if(n===checkId){lastItems='';clearImages();availability.textContent='读取失败，稍后重试。'}}
+}
+let savingVector=false
+async function vectorSync(save){
+ if(savingVector)return
+ savingVector=vectorFields.disabled=true
+ try{
+  const data=await request('/vector-settings',{method:save?'POST':'GET',body:save?JSON.stringify({
+   vecEnabled:vecEnabled.checked,vecName:vecName.value,vecUrl:vecUrl.value,vecKey:vecKey.value
+  }):undefined})
+  vecStatus.textContent=data.activeVector?'运行中 · 1024 维':'当前未启用'
+  vecEnabled.checked=data.vecEnabled;vecUrl.value=data.vecUrl;vecName.value=data.vecName||'qwen3.7-text-embedding-flash'
+  vecKey.value='';vecKey.placeholder=data.hasKey?'已加密保存':'暂时留空'
+  vectorNote.textContent=save?'已保存，重启服务后生效。':''
+  vectorFields.disabled=false
+ }catch{vectorNote.textContent='操作失败，请检查服务地址和密钥。';vectorFields.disabled=!save}
+ finally{savingVector=false}
+}
+saveVector.onclick=()=>vectorSync(true)
+refresh()
+setInterval(()=>{if(!busy&&!newRoom.open)refresh()},3000)
+setInterval(()=>{if(tab===4&&!globalTab&&current&&!document.hidden)loadAvailability()},10000)
 </script></html>
