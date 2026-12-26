@@ -33,4 +33,5 @@ try {
     & $python -B -X utf8 -c "from pathlib import Path;from src.host.layout import open_workspace;open_workspace(Path('../../template').resolve())"
     if ($LASTEXITCODE) { throw 'Template initialization failed' }
 } finally { Pop-Location }
+& "$PSScriptRoot\desktop\build.ps1"
 Write-Host 'Ready. Run start.bat.'

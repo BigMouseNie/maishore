@@ -65,7 +65,10 @@ def action(data, key):
                     "UPDATE accounts SET nick=? WHERE uid=?", (nick.strip(), user[0])
                 )
             uid, nick = identity(key)
-            return {"uid": uid, "nick": nick}, 200
+            login = chat.db.execute(
+                "SELECT login FROM accounts WHERE uid=?", (uid,)
+            ).fetchone()[0]
+            return {"uid": uid, "nick": nick, "login": login}, 200
     if cmd not in ("register", "login"):
         return {}, 400
     login, pw = data.get("login"), data.get("password")

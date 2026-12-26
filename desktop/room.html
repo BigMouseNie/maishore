@@ -8,12 +8,40 @@ header{padding:12px;gap:7px}header button{white-space:nowrap;padding:10px}
 #join{display:grid;gap:12px}#join input{width:100%}#join button[type=submit]{background:#354cc4;color:white}
 #entry small{display:block;margin:8px 0 14px;line-height:1.6}#errorLine{color:#b23131}
 #entry button[hidden],#join input[hidden]{display:none}
+[hidden]{display:none!important}
+body{max-width:920px;padding:0 24px;background:#f2f5fb;color:#172643}
+header,footer{background:transparent}header{padding:20px 0;gap:12px}footer{padding:14px 0 20px}
+header .avatar{width:46px;height:46px}
+#lobby{overflow:auto;flex:1;width:min(100%,560px);margin:6vh auto 0}
+#landing{padding:10px;border:1px solid #e2e8f4;background:white;border-radius:18px}
+#code{letter-spacing:1.5px;background:white;font:16px monospace}
+#joined{display:grid;gap:10px;margin:16px 0}
+#joined button{display:flex;align-items:center;text-align:left;justify-content:space-between;background:white;color:#192c4e;padding:18px;font-size:16px}
+#joined button:after{content:'进入  ›';font-size:14px;color:#435ce0}
+#joined button:hover,header button:hover{background:#e2e9ff}
+#joinError{color:#ac3342;display:block;margin:8px 0 25px;min-height:20px}
+#send{background:white;border-radius:16px;padding:6px}#msg{background:white}
+#toggle,#signout{color:#364eaa;background:#eef1fc}
+#identity label{display:flex;justify-content:space-between;gap:15px;padding:11px 0;border-bottom:1px solid #eef1f7;font-size:14px;color:#637089}
+#identity b{color:#192c4e;overflow-wrap:anywhere;user-select:all}
+#identity small{margin:18px 0 6px}
+.sticker{display:block;max-width:min(280px,55vw);max-height:230px;border-radius:14px;cursor:zoom-in;margin-top:7px}
+#preview{width:auto;max-width:95vw;background:transparent;padding:0;cursor:zoom-out}
+#full{max-width:90vw;max-height:85vh;display:block}
 </style>
-<header><img class="avatar" src="/avatar.jpg" alt="大肥鱼"><div style="flex:1;min-width:0"><strong id="roomName">大肥鱼</strong><br><small id="state">连接中…</small></div><button id="inviteBtn" hidden>邀请</button><button style="margin-left:0" id="rename">账号</button></header>
-<main id="feed"><button id="older" hidden>查看更早消息</button><div id="rowsBox"></div><div id="tip">还没有消息，来打个招呼吧 👋<br>输入 @大肥鱼 提问，回答全群可见</div></main><button id="next" hidden>还有未读消息，继续同步 30 条</button>
-<footer><button id="ask" style="padding:7px 9px;margin-right:4px;font-size:13px">@大肥鱼 提问</button><form id="send" style="clear:both"><input id="msg" autocomplete="off" maxlength="2000" placeholder="发消息，或 @大肥鱼 提问…" required><button id="submitBtn">发送</button></form></footer>
+<header><img class="avatar" src="/avatar.jpg" alt="大肥鱼"><div style="flex:1;min-width:0"><strong id="roomName">大肥鱼</strong><br><small id="state">连接中…</small></div><button id="back" hidden>我的房间</button><button style="margin-left:0" id="rename">账号</button></header>
+<div id="lobby" hidden>
+<h2>加入聊天室</h2>
+<form id="landing"><input id="code" placeholder="输入 12 位邀请码" autocomplete="off" spellcheck="false" required><button id="enter">加入房间</button></form>
+<small id="joinError" role="status"></small>
+<strong>我的房间</strong><div id="joined"></div>
+</div>
+<main id="feed" hidden><button id="older" hidden>查看更早消息</button><div id="rowsBox"></div><div id="tip">还没有消息，来打个招呼吧 👋<br>输入 @大肥鱼 提问，回答全群可见</div></main><button id="next" hidden>还有未读消息，继续同步 30 条</button>
+<footer hidden><button id="ask" style="padding:7px 9px;margin-right:4px;font-size:13px">@大肥鱼 提问</button><form id="send" style="clear:both"><input id="msg" autocomplete="off" maxlength="2000" placeholder="发消息，或 @大肥鱼 提问…" required><button id="submitBtn">发送</button></form></footer>
+<dialog id="preview" onclick="this.close()"><img id="full" alt="查看大图"></dialog>
 <dialog id="entry">
 <h2 id="heading">登录大肥鱼</h2><small id="hint"></small>
+<div id="identity" hidden><label>登录账号<b id="loginName"></b></label><label>固定 ID<b id="userNumber"></b></label><small>群昵称</small></div>
 <form id="join"><input id="account" placeholder="账号 · 字母、数字或下划线" autocomplete="username" maxlength="32">
 <input id="pass" placeholder="密码 · 至少 8 位" type="password" autocomplete="current-password" maxlength="128">
 <input id="nick" autocomplete="nickname" maxlength="16" placeholder="群昵称">
@@ -23,25 +51,32 @@ header{padding:12px;gap:7px}header button{white-space:nowrap;padding:10px}
 <script>
 (()=>{
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('')
-const match=location.href.match(/^(https?:\/\/[^/]+)\/?#([a-zA-Z0-9_-]{32})$/)
-const endpoint=location.origin, token=match?.[2]
-const hasRoom=!!match&&match[1]===endpoint
+const endpoint=location.origin
+const selected=sessionStorage.selected
 const store=localStorage
 let uid=store.fishID,session=store.fishSession,screen=''
 const clearAccount=()=>{
- for(const k of Object.keys(store))if(k.startsWith('room:')||['fishID','fishSession','nick','uid'].includes(k))store.removeItem(k)
+ sessionStorage.removeItem("selected")
+ for(const k of Object.keys(store))if(k.startsWith('room:')||['fishID','loginName','fishSession','nick','uid'].includes(k))store.removeItem(k)
  location.reload()
 }
 async function accountCall(cmd,fields={}){
  const res=await fetch(endpoint+'/account',{method:'POST',redirect:'error',headers:session?{'X-Session':session}:{},body:JSON.stringify({cmd,...fields}),signal:AbortSignal.timeout(18000)})
- if(!res.ok)throw Error(({400:'账号格式、密码长度或昵称不符合要求',401:'账号或密码不正确，或登录已过期',409:'该账号已注册',429:'操作太频繁，请稍后重试'})[res.status]||'暂时无法连接服务器')
+ if(!res.ok)throw Error(({400:'账号格式、密码长度或昵称不符合要求',401:'账号或密码不正确，或登录已过期',409:'该账号已注册',429:'操作太频繁，请稍后重试'})[res.status]||'请检查 MaiShore 服务是否已启动')
  return res.json()
 }
 function edit(mode='profile'){
  screen=mode
  const profile=mode==='profile',reg=mode==='register'
  heading.textContent=profile?'我的账号':reg?'注册大肥鱼':'登录大肥鱼'
- hint.textContent=profile?'固定 ID · '+uid:reg?'账号 3–32 位，密码 8–128 位。请保存好登录信息。':'换设备时用原账号登录，固定 ID 不变。'
+ identity.hidden=!profile
+ if(profile){
+  userNumber.textContent=uid;loginName.textContent=store.loginName||'读取中…'
+  accountCall('me').then(user=>{
+   if(user.uid===uid)loginName.textContent=store.loginName=user.login
+  }).catch(()=>{loginName.textContent=store.loginName||'暂时无法读取'})
+ }
+ hint.textContent=profile?'使用登录账号和密码登录，昵称可以修改。':reg?'账号 3–32 位，密码 8–128 位。请保存好登录信息。':'换设备时用原账号登录，固定 ID 不变。'
  account.hidden=pass.hidden=profile;account.required=pass.required=!profile
  nick.hidden=mode==='login';nick.required=!nick.hidden;nick.value=profile?store.nick||'':''
  pass.value='';pass.autocomplete=reg?'new-password':'current-password'
@@ -63,37 +98,62 @@ join.onsubmit=async e=>{
  const user=await accountCall(screen,screen==='profile'?{nick:nick.value.trim()}:{login:account.value.trim(),password:pass.value,nick:nick.value.trim()})
  store.fishID=user.uid;store.nick=user.nick
  if(user.key){
-   store.fishSession=user.key
+   store.loginName=account.value.trim();store.fishSession=user.key
    session=user.key;uid=user.uid
  }
  pass.value=''
  entry.close()
- if(user.key){
-   if(hasRoom)startRoom()
-   else{rename.textContent='我的账号';document.getElementById('code').focus()}
- }
- }catch(e){errorLine.textContent=e.message}finally{go.disabled=false}
+ if(user.key)showLobby()
+ else if(!selected)state.textContent=user.nick+' · '+uid
+ }catch(e){errorLine.textContent=e instanceof TypeError?'无法连接服务，请确认已启动 MaiShore':e.message}finally{go.disabled=false}
 }
 rename.onclick=()=>edit(session?'profile':'login')
-if(!hasRoom){
- state.textContent='等待加入房间'
- document.getElementById('feed').innerHTML='<div style="padding:30px 10px"><h2>加入聊天室</h2><p>输入朋友发来的房间码，或粘贴完整邀请链接。</p><form id="landing"><input id="code" placeholder="32 位房间码" required><button>加入</button></form></div>'
- document.querySelector('footer').hidden=true
- rename.textContent=session?'我的账号':'注册 / 登录'
- document.getElementById('landing').onsubmit=e=>{
-   e.preventDefault()
-   const value=document.getElementById('code').value.trim().split('#').pop()
-   if(!/^[a-zA-Z0-9_-]{32}$/.test(value))return alert('请检查房间码是否完整')
-   location.hash=value;location.reload()
- }
- return
+function openRoom(uuid){
+ sessionStorage.selected=uuid
+ location.reload()
 }
-window.onhashchange=()=>location.reload()
-if(!session||!uid){edit('login');return}
+back.onclick=()=>{sessionStorage.removeItem('selected');location.reload()}
+async function showLobby(){
+ lobby.hidden=false
+ state.textContent=store.nick+' · '+uid
+ joined.textContent='正在读取房间…'
+ try{
+  const res=await fetch('/rooms',{headers:{'X-Session':session},signal:AbortSignal.timeout(8000),redirect:'error'})
+  if(res.status===401)return clearAccount()
+  if(!res.ok)throw Error()
+  const list=(await res.json()).rooms
+  joined.replaceChildren()
+  if(!list.length)joined.textContent='还没有加入房间，向管理员索取邀请码吧。'
+  for(const room of list){
+   const button=document.createElement('button')
+   button.textContent=room.name
+   button.onclick=()=>openRoom(room.uuid)
+   joined.append(button)
+  }
+ }catch{
+   const retry=document.createElement('button')
+   retry.textContent='无法连接服务，点击重试'
+   retry.onclick=showLobby
+   joined.replaceChildren(retry)
+ }
+}
+landing.onsubmit=async e=>{
+ e.preventDefault()
+ enter.disabled=true;joinError.textContent=''
+ try{
+  const res=await fetch('/join',{method:'POST',headers:{'X-Session':session},body:JSON.stringify({code:code.value.trim()}),signal:AbortSignal.timeout(9000),redirect:'error'})
+  if(res.status===401)return clearAccount()
+  if(!res.ok){joinError.textContent=res.status===400?'请输入 12 位邀请码，例如 ABCD-EFGH-2345':'邀请码无效或已更换';return}
+  openRoom((await res.json()).uuid)
+ }catch{joinError.textContent='连接失败，请检查服务后重试'}finally{enter.disabled=false}
+}
+if(!session||!uid){state.textContent='请登录';edit('login');return}
+if(!selected){showLobby();return}
 startRoom()
 function startRoom(){
-const cacheKey='room:'+uid+':'+token
-const headers={Authorization:'Bearer '+token,'X-Session':session}
+feed.hidden=back.hidden=document.querySelector('footer').hidden=false
+const cacheKey='room:'+uid+':'+selected
+const headers={'X-Room':selected,'X-Session':session}
 let last=0,first=0,cache=[],label='',live=false
 try{const entry=JSON.parse(store.getItem(cacheKey));if(entry){cache=entry.rows;label=entry.name}}catch{}
 function save(){
@@ -104,15 +164,28 @@ function setLabel(value){
 
 }
 
-{
- inviteBtn.hidden=false
- inviteBtn.onclick=async()=>{
-   const url=endpoint+'/#'+token
-   try{await navigator.clipboard.writeText(url);inviteBtn.textContent='已复制';setTimeout(()=>inviteBtn.textContent='邀请',1800)}
-   catch{prompt('复制完整邀请链接',url)}
- }
+async function showPicture(row,id,body){
+ const img=new Image()
+ img.alt=body.startsWith('[表情 · ')?body:'大肥鱼的图片'
+ img.className='sticker'
+ row.lastChild.append(img)
+ try{
+  const res=await fetch('/image/'+id,{headers,redirect:'error'})
+  if(!res.ok)throw Error()
+  const url=URL.createObjectURL(await res.blob())
+  img.src=url
+  img.onclick=()=>{full.src=url;preview.showModal()}
+  await img.decode()
+  if(row===rowsBox.lastChild&&feed.scrollHeight-feed.scrollTop-feed.clientHeight<img.height+100)feed.scrollTop=feed.scrollHeight
+ }catch{img.alt='图片加载失败'}
 }
-function draw([id,user,name,body,stamp]){
+new MutationObserver(changes=>{
+ for(const change of changes)for(const row of change.removedNodes){
+  const img=row.querySelector?.('.sticker')
+  if(img)URL.revokeObjectURL(img.src)
+ }
+}).observe(rowsBox,{childList:true})
+function draw([id,user,name,body,stamp,kind]){
  document.querySelector('#tip')?.remove()
  const row=document.createElement('section')
  row.className='row '+(user===uid?'mine':user==='bot'?'bot':'')
@@ -124,6 +197,10 @@ function draw([id,user,name,body,stamp]){
  }else row.firstChild.textContent=Array.from(name)[0]
  row.querySelector('small').textContent=name+(/^\d{8}$/.test(user)?' #'+user:'')+' · '+stamp
  row.querySelector('p').textContent=body
+ if(user==='bot'&&kind==='sticker'){
+  if(body.startsWith('[表情 · '))row.querySelector('p').remove()
+  showPicture(row,id,body)
+ }
  return row
 }
 function append(rows){
@@ -173,9 +250,9 @@ async function poll(wait=false){
  setTimeout(()=>poll(true),last?50:1700)
  }catch(e){
  live=false
- if(e.message==='old'){state.textContent='请电脑端重启新版';return}
+ if(e.message==='old'){state.textContent='请更新服务端';return}
  if(e.message==='401'){clearAccount();return}
- if(e.message==='403'){store.removeItem(cacheKey);rowsBox.replaceChildren();state.textContent='房间已删除或邀请无效';return}
+ if(e.message==='403'){store.removeItem(cacheKey);rowsBox.replaceChildren();state.textContent='房间已删除或已无访问权限';sessionStorage.removeItem('selected');return}
  state.textContent='离线 · 正在重连'
  setTimeout(()=>poll(),3500)
  }

@@ -6,7 +6,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
-from . import accounts
+from . import accounts, media
 from .paths import WEB
 
 lock = threading.Condition()
@@ -29,15 +29,67 @@ def initialize(path):
             PRIMARY KEY(room,seq), UNIQUE(room,nonce));
     """)
     accounts.init()
+    with lock, db:
+        media.initialize(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS memberships(
+            uid TEXT NOT NULL REFERENCES accounts(uid) ON DELETE CASCADE,
+            room INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+            PRIMARY KEY(uid,room))""")
+        # Retire legacy bearer tokens without changing the room or bot identity.
+        for (rid,) in db.execute(
+            "SELECT id FROM rooms WHERE length(code)!=12"
+        ).fetchall():
+            db.execute("UPDATE rooms SET code=? WHERE id=?", (new_code(), rid))
     if first_run:
         create_room("朋友群")
+
+
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_code():
+    while True:
+        code = "".join(secrets.choice(ALPHABET) for _ in range(12))
+        if not db.execute("SELECT 1 FROM rooms WHERE code=?", (code,)).fetchone():
+            return code
+
+
+def membership(key, data=None):
+    with lock, db:
+        user = accounts.identity(key)
+        if not user:
+            return {}, 401
+        uid = user[0]
+        if data is not None:
+            value = data.get("code")
+            if not isinstance(value, str) or not value.isascii():
+                return {}, 400
+            value = value.strip().upper()
+            if not re.fullmatch(r"(?:[A-Z2-9]{4}-){2}[A-Z2-9]{4}|[A-Z2-9]{12}", value):
+                return {}, 400
+            row = db.execute(
+                """SELECT r.id,a.uuid,r.name FROM rooms r
+                JOIN room_ai a ON a.room=r.id WHERE r.code=?""",
+                (value.replace("-", ""),),
+            ).fetchone()
+            if not row:
+                return {}, 404
+            db.execute("INSERT OR IGNORE INTO memberships VALUES(?,?)", (uid, row[0]))
+            return {"uuid": row[1], "name": row[2]}, 200
+        rows = db.execute(
+            """SELECT a.uuid,r.name FROM memberships m
+            JOIN rooms r ON r.id=m.room JOIN room_ai a ON a.room=r.id
+            WHERE m.uid=? ORDER BY r.id""",
+            (uid,),
+        ).fetchall()
+        return {"rooms": [{"uuid": k, "name": n} for k, n in rows]}, 200
 
 
 def create_room(name):
     with lock, db:
         db.execute(
             "INSERT INTO rooms(name,code) VALUES(?,?)",
-            (name, secrets.token_urlsafe(24)),
+            (name, new_code()),
         )
 
 
@@ -50,25 +102,38 @@ def page(room, after=0, before=0):
     # A fresh device starts at the tail. Returning devices resume from their cursor.
     if after:
         rows = db.execute(
-            "SELECT seq,uid,nick,body,stamp FROM messages WHERE room=? AND seq>? ORDER BY seq LIMIT 31",
+            "SELECT seq,uid,nick,body,stamp,kind FROM messages WHERE room=? AND seq>? ORDER BY seq LIMIT 31",
             (room, after),
         ).fetchall()
         return rows[:30], len(rows) > 30
     rows = db.execute(
-        "SELECT seq,uid,nick,body,stamp FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30",
+        "SELECT seq,uid,nick,body,stamp,kind FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30",
         (room, before or 2**63 - 1),
     ).fetchall()
     return rows[::-1], False
 
 
-def add(room, uid, name, body, nonce):
+def add(room, uid, name, body, nonce, attachment=None):
     with db:
-        sql = """INSERT INTO messages(room,seq,uid,nick,body,stamp,nonce)
-            VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?),?,?,?,?,?)
+        sql = """INSERT INTO messages(room,seq,uid,nick,body,stamp,nonce,kind,mime,image)
+            VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?),?,?,?,?,?,?,?,?)
             ON CONFLICT(room,nonce) DO NOTHING"""
-        return db.execute(
-            sql, (room, room, uid, name, body, time.strftime("%m-%d %H:%M"), nonce)
+        added = db.execute(
+            sql,
+            (
+                room,
+                room,
+                uid,
+                name,
+                body,
+                time.strftime("%m-%d %H:%M"),
+                nonce,
+                *(attachment[:3] if attachment else (None, None, None)),
+            ),
         ).rowcount
+        if added and attachment:
+            media.record_send(db, room, attachment[3])
+        return added
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -78,13 +143,15 @@ class Chat(BaseHTTPRequestHandler):
         pass
 
     def room(self):
-        match = re.fullmatch(
-            r"Bearer ([A-Za-z0-9_-]{32})", self.headers.get("Authorization", "")
-        )
-        if match:
-            with lock:
+        key = self.headers.get("X-Room", "")
+        with lock:
+            user = accounts.identity(self.headers.get("X-Session"))
+            if user:
                 return db.execute(
-                    "SELECT id,name FROM rooms WHERE code=?", (match[1],)
+                    """SELECT r.id,r.name FROM rooms r
+                    JOIN room_ai a ON a.room=r.id JOIN memberships m ON m.room=r.id
+                    WHERE a.uuid=? AND m.uid=?""",
+                    (key, user[0]),
                 ).fetchone()
 
     def reply(self, data, code=200, kind="application/json"):
@@ -92,6 +159,7 @@ class Chat(BaseHTTPRequestHandler):
             data = json.dumps(data).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -105,12 +173,24 @@ class Chat(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/avatar.jpg":
             return self.reply((WEB / "avatar.jpg").read_bytes(), 200, "image/jpeg")
-        if self.path == "/":
-            return self.reply(
-                (WEB / "room.html").read_bytes(), 200, "text/html; charset=utf-8"
-            )
+        if self.path == "/rooms":
+            return self.reply(*membership(self.headers.get("X-Session")))
+        if self.path.startswith("/image/"):
+            with lock:
+                auth = self.room()
+                if not auth:
+                    return self.reply({}, 403)
+                pic = db.execute(
+                    "SELECT mime,image FROM messages WHERE room=? AND seq=? AND image IS NOT NULL",
+                    (auth[0], self.path[7:]),
+                ).fetchone()
+            if not pic:
+                return self.reply({}, 404)
+            return self.reply(pic[1], 200, pic[0])
         if self.path.partition("?")[0] != "/messages":
             return self.reply({}, 404)
+        if not accounts.identity(self.headers.get("X-Session")):
+            return self.reply({}, 401)
         auth = self.room()
         if not auth:
             return self.reply({}, 403)
@@ -140,15 +220,15 @@ class Chat(BaseHTTPRequestHandler):
                     ),
                     15,
                 )
-                if not self.room():
-                    return self.reply({}, 403)
                 if not accounts.identity(session):
                     return self.reply({}, 401)
+                if self.room() != auth:
+                    return self.reply({}, 403)
                 rows, more = page(room, after)
         self.reply({"name": name, "rows": rows, "more": more})
 
     def do_POST(self):
-        if self.path == "/account":
+        if self.path in ("/account", "/join"):
             try:
                 n = int(self.headers["Content-Length"])
                 if not 0 < n <= 2048:
@@ -156,21 +236,30 @@ class Chat(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(n))
                 if not isinstance(data, dict):
                     raise TypeError
+                if self.path == "/join":
+                    return self.reply(*membership(self.headers.get("X-Session"), data))
                 result, status = accounts.action(data, self.headers.get("X-Session"))
             except (TypeError, ValueError):
                 return self.reply({}, 400)
             return self.reply(result, status)
+        if not accounts.identity(self.headers.get("X-Session")):
+            return self.reply({}, 401)
         auth = self.room()
         if self.path != "/messages" or not auth:
             return self.reply({}, 403)
         room = auth[0]
-        self.room_code = self.headers["Authorization"][7:]
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 16000:
                 raise ValueError
             d = json.loads(self.rfile.read(size))
-            body, nonce = [d[k].strip() for k in ("body", "nonce")]
+            if (
+                not isinstance(d, dict)
+                or set(d) != {"body", "nonce"}
+                or not isinstance(d["body"], str)
+            ):
+                raise ValueError
+            body, nonce = d["body"].strip(), d["nonce"]
             if not re.fullmatch("[a-f0-9]{24}", nonce) or not 1 <= len(body) <= 2000:
                 raise ValueError
         except (KeyError, AttributeError, TypeError, ValueError):
@@ -179,7 +268,7 @@ class Chat(BaseHTTPRequestHandler):
             user = accounts.identity(self.headers.get("X-Session"))
             if not user:
                 return self.reply({}, 401)
-            if not self.room():
+            if self.room() != auth:
                 return self.reply({}, 403)
             if re.match(r"^[／/]管理", body):
                 return self.reply({}, 403)

@@ -6,6 +6,7 @@ import shutil
 import sys
 import threading
 import time
+from collections import deque
 
 import tomlkit
 from maim_message.message_base import (
@@ -18,7 +19,7 @@ from maim_message.message_base import (
 )
 from websockets.sync.client import connect
 
-from . import chat, settings
+from . import chat, media, persona, settings
 from .paths import APP, HOME, ROOT
 
 PLATFORM = "dafeiyu"
@@ -82,6 +83,7 @@ def configure_bot(bot, new):
         d["chat"]["reply_timing"].update(talk_value=1.0, inevitable_at_reply=True)
         d["response_splitter"]["max_split_num"] = 2
         d["emoji"]["steal_emoji"] = False
+    d["personality"]["personality"] = persona.migrate(d["personality"]["personality"])
     save(bot, d)
     model = read(models)
     for name in ("planner", "replyer", "utils", "learner", "fast_model"):
@@ -219,14 +221,20 @@ def provision(bot, source, new):
             "model_config.toml",
             "builtin_plugins/chinese_typo/config.toml",
             "bot_config.toml",
+            "participation.json",
         ):
             target = dest / "config" / name
             target.parent.mkdir(exist_ok=True, parents=True)
-            if name.startswith("builtin_plugins/") and not (source / name).exists():
+            if (
+                name
+                in ("participation.json", "builtin_plugins/chinese_typo/config.toml")
+                and not (source / name).exists()
+            ):
                 continue
             shutil.copyfile(source / name, target)
         new = True
     token = configure_bot(dest / "config/bot_config.toml", new)
+    settings.set_stickers(dest)
     reg = registry()
     if bot not in {r.bot_id for r in reg.list_bots()}:
         reg.add_bot(
@@ -244,6 +252,9 @@ class Room:
     def __init__(self, number, uuid, bot, token):
         self.number, self.uuid, self.bot, self.token = number, uuid, bot, token
         self.group = str(int(uuid[:15], 16))
+        self.recent = deque(maxlen=3)
+        self.search_lock = threading.Lock()
+        self.search_cache = None
         self.outbox = queue.Queue(maxsize=128)
         self.retired = threading.Event()
         self.online = threading.Event()
@@ -260,7 +271,21 @@ class Room:
             if self.retired.is_set() or rooms.get(self.number) is not self:
                 return
             mid = info.get("message_id") or secrets.token_hex(12)
-            chat.add(self.number, "bot", "大肥鱼", body[:4000], "mai-" + str(mid))
+            policy = settings.participation(directory(self.bot))
+            limit = policy["burst"]
+            if limit:
+                recent = chat.db.execute(
+                    "SELECT uid FROM messages WHERE room=? ORDER BY seq DESC LIMIT ?",
+                    (self.number, limit),
+                ).fetchall()
+                if len(recent) == limit and all(r[0] == "bot" for r in recent):
+                    return
+            body, attachment = media.choose(chat.db, body, self.number, policy)
+            if not body:
+                return
+            chat.add(
+                self.number, "bot", "大肥鱼", body[:4000], "mai-" + str(mid), attachment
+            )
             chat.lock.notify_all()
 
     def run(self):
@@ -392,6 +417,7 @@ class RoomChat(chat.Chat):
             target.outbox.put_nowait(
                 make_packet(target.group, title, uid, name, body, nonce)
             )
+            target.recent.append(body[-350:])
             target.wake.set()
         except queue.Full:
             chat.add(room, "bot", "大肥鱼", "服务繁忙，消息未转发。", nonce + "-full")

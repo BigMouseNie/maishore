@@ -37,6 +37,7 @@ class Gateway(BaseHTTPRequestHandler):
             else:
                 url, key = "https://api.deepseek.com/chat/completions", self.server.key
                 payload["model"] = "deepseek-v4-flash"
+                self.server.search.inject(payload)
             with httpx.stream(
                 "POST",
                 url,

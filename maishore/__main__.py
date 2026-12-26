@@ -11,8 +11,8 @@ from pathlib import Path
 
 import httpx
 
-from . import chat, settings
-from .admin import Panel, RoomServer
+from . import chat, retrieval, settings, timing
+from .admin import Panel, RoomServer, admin_key
 from .gateway import Gateway
 from .paths import APP, HOME, PANEL
 from .rooms import WORK, RoomChat, prepare
@@ -25,11 +25,16 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-sticker-vectors", action="store_true")
     args = parser.parse_args()
+    panel_file = HOME / "pc/admin.dpapi"
     if not args.no_browser:
         try:
             if httpx.get(PANEL, timeout=1, trust_env=False).status_code == 200:
-                webbrowser.open(PANEL)
+                saved = win32crypt.CryptUnprotectData(
+                    panel_file.read_bytes(), None, None, None, 0
+                )[1].decode()
+                webbrowser.open(PANEL + "/#" + saved)
                 return
         except httpx.HTTPError:
             pass
@@ -55,9 +60,17 @@ def main():
     ):
         with socket.socket() as check:
             check.bind(("127.0.0.1", 19353))
+        panel_file.write_bytes(
+            win32crypt.CryptProtectData(admin_key.encode(), None, None, None, None, 0)
+        )
+        timing.install()
         gateway.token = prepare()
         gateway.key = key
         admin.vector = gateway.vector = settings.vector_config(HOME)
+        admin.search = gateway.search = retrieval.Search(
+            None if args.no_sticker_vectors else gateway.vector
+        )
+        gateway.search.start()
         (HOME / "pc/pid").write_text(str(os.getpid()), "ascii")
         job = win32job.CreateJobObject(None, "dafeiyu-" + secrets.token_hex(16))
         conf = win32job.QueryInformationJobObject(
@@ -96,7 +109,7 @@ def main():
                 flush=True,
             )
             if not args.no_browser:
-                webbrowser.open(PANEL)
+                webbrowser.open(PANEL + "/#" + admin_key)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

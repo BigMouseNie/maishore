@@ -6,9 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 
-from . import chat
+from . import chat, media
 from . import settings as room_settings
-from .paths import CHAT, HOME, PANEL, WEB
+from .paths import HOME, PANEL, WEB
 from .rooms import change_room, directory, lifecycle, register_room, rooms
 
 admin_key = secrets.token_urlsafe(32)
@@ -55,6 +55,11 @@ class Panel(BaseHTTPRequestHandler):
         key = self.headers.get("X-Room", "")
         return next((r for r in rooms.values() if r.uuid == key), None)
 
+    def invitations(self):
+        with chat.lock:
+            return chat.db.execute("""SELECT r.name,r.code,a.uuid FROM rooms r
+                JOIN room_ai a ON a.room=r.id ORDER BY r.id""").fetchall()
+
     def list_instances(self):
         with chat.lock:
             return [
@@ -96,7 +101,14 @@ class Panel(BaseHTTPRequestHandler):
                         ).fetchone()
                     if not current or current[0] != value:
                         return self.reply({}, 400)
-                    change_room(room, self.path == "/room-delete")
+                    if self.path == "/room-code":
+                        with chat.lock, chat.db:
+                            chat.db.execute(
+                                "UPDATE rooms SET code=? WHERE id=?",
+                                (chat.new_code(), room.number),
+                            )
+                    else:
+                        change_room(room, self.path == "/room-delete")
             return self.reply({})
         except (TypeError, ValueError, sqlite3.IntegrityError):
             return self.reply({}, 400)
@@ -111,7 +123,7 @@ class Panel(BaseHTTPRequestHandler):
             body = None
             if edit:
                 size = int(self.headers["Content-Length"])
-                if not 0 < size < 48000:
+                if not 0 < size < 80000:
                     raise ValueError
                 body = self.rfile.read(size)
             with lifecycle, room_settings.lock:
@@ -128,7 +140,29 @@ class Panel(BaseHTTPRequestHandler):
             return self.reply({}, 400)
 
     def do_POST(self):
-        if self.path in ("/rooms", "/room-reset", "/room-delete"):
+        if self.path == "/stickers" and self.managed():
+            try:
+                data = media.request(self)
+                image = (
+                    media.read_image(data["image"])
+                    if data.get("action") == "add"
+                    else None
+                )
+                with chat.lock, chat.db:
+                    media.change(chat.db, data, image)
+                if search := getattr(self.server, "search", None):
+                    search.wake.set()
+                return self.reply({})
+            except (
+                ValueError,
+                TypeError,
+                AttributeError,
+                KeyError,
+                OverflowError,
+                sqlite3.IntegrityError,
+            ):
+                return self.reply({}, 400)
+        if self.path in ("/rooms", "/room-reset", "/room-code", "/room-delete"):
             return self.manage()
         if self.path == "/vector-check":
             if not self.allowed() or self.headers.get("X-Panel") != admin_key:
@@ -177,25 +211,46 @@ class Panel(BaseHTTPRequestHandler):
             if not self.managed():
                 return self.reply({}, 403)
             return self.reply(self.list_instances())
+        if self.path == "/avatar.jpg" and self.allowed():
+            data = (WEB / "avatar.jpg").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if self.path == "/" and self.allowed():
             html = (
                 (WEB / "admin.html")
                 .read_text("utf8")
+                .replace("<!-- STICKERS -->", (WEB / "stickers.html").read_text("utf8"))
                 .replace("<!-- SETTINGS -->", (WEB / "settings.html").read_text("utf8"))
             )
-            return self.reply(
-                html.replace("LOCAL_BASE", CHAT).replace("ADMIN_KEY", admin_key)
-            )
+            return self.reply(html)
         if not self.managed():
             return self.reply({}, 403)
+        if self.path == "/stickers":
+            with chat.lock:
+                return self.reply(
+                    {
+                        "items": media.catalog(chat.db),
+                        "chance": media.multiplier(chat.db),
+                    }
+                )
+        if self.path.startswith("/sticker/"):
+            with chat.lock:
+                row = chat.db.execute(
+                    "SELECT mime,image FROM stickers WHERE id=?", (self.path[9:],)
+                ).fetchone()
+            if not row:
+                return self.reply({}, 404)
+            return chat.Chat.reply(self, row[1], 200, row[0])
         if self.path == "/users":
             return self.reply({"users": chat.accounts.list_users()})
         if self.path == "/rooms":
             return self.reply(
                 {
-                    "address": CHAT,
                     "status": "MaiShore · 各房间独立运行",
-                    "rooms": chat.list_rooms(),
+                    "rooms": self.invitations(),
                 }
             )
         return self.reply({}, 404)

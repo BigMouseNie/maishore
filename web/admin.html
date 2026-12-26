@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><title>MaiShore · 我的聊天室</title>
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>MaiShore 管理台</title>
 <style>
 *{box-sizing:border-box}body{max-width:760px;margin:7vh auto;padding:0 24px;background:#f3f6fc;color:#172642;font:16px system-ui}header,form,article{display:flex;align-items:center;gap:12px}img{width:64px;border-radius:22px}h1{margin:0;font-size:26px}small,footer{line-height:1.9;color:#526482;font-size:14px}form{margin:36px 0 24px}input,button,a{font:inherit;font-size:15px;border:0;border-radius:12px;padding:13px 18px}input{min-width:0;flex:1;border:1px solid #dbe3f1}button,a{background:#405add;color:white;cursor:pointer;text-decoration:none}button:disabled{opacity:.5;cursor:default}article{background:white;border-radius:18px;margin:12px 0;padding:20px;box-shadow:0 3px 13px #24477c08}b{flex:1;overflow-wrap:anywhere}article button{background:#edf1ff;color:#344ebc}footer{margin-top:26px}
 [hidden]{display:none!important}
@@ -17,12 +17,14 @@ th,td{padding:14px 8px;border-bottom:1px solid #e9edf4;max-width:170px;overflow-
 th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
 #userNotice{display:block;margin-top:10px}#deleteTarget{overflow-wrap:anywhere;font-weight:bold}
 </style>
-<header><img src="LOCAL_BASE/avatar.jpg"><div><h1>我的聊天室</h1><small id="state">正在连接本机…</small></div></header>
-<!-- SETTINGS -->
+<header><img src="/avatar.jpg"><div><h1>MaiShore 管理台</h1><small id="state">正在验证管理员…</small></div></header>
+<div id="workspace" hidden>
 <nav><button id="roomTab" aria-pressed="true">聊天室</button><button id="userTab" aria-pressed="false">用户管理</button></nav>
 <section id="roomPanel">
 <form id="create"><input id="titleInput" required maxlength="24" placeholder="给新聊天室起个名字"><button>＋ 新建聊天室</button></form>
 <div id="rooms"></div>
+<!-- SETTINGS -->
+<!-- STICKERS -->
 </section>
 <section id="usersPanel" hidden>
 <h2>注册用户</h2>
@@ -33,12 +35,17 @@ th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
 </section>
 <dialog id="deleteDialog"><form id="deleteForm">
 <h2>永久删除这个账号？</h2><p id="deleteTarget"></p>
-<p>所有设备上的账号登录将失效。群消息和房间备忘会保留。用户仍可重新注册，届时会分配新 ID。</p>
+<p>所有设备上的账号登录将失效。群消息和 AI 已有记忆会保留。用户仍可重新注册，届时会分配新 ID。</p>
 <label>输入上方 8 位固定 ID 确认<input id="confirmId" required maxlength="8" inputmode="numeric" autocomplete="off"></label>
 <div class="actions"><button type="button" id="cancelDelete" class="secondary">取消</button><button class="danger" id="removeUser" disabled>永久删除</button></div>
 </form></dialog>
+</div>
 <script>
-const headers={'X-Panel':'ADMIN_KEY'}
+if(location.hash){
+ sessionStorage.panel=location.hash.slice(1)
+ history.replaceState(null,'','/')
+}
+const headers={'X-Panel':sessionStorage.panel||''}
 let users=[],targetUser
 function showPanel(showUsers){
  roomPanel.hidden=showUsers;usersPanel.hidden=!showUsers
@@ -97,24 +104,32 @@ let previous=''
 async function refresh(){
  try{
  const res=await fetch('/rooms',{headers})
+ if(res.status===403){workspace.hidden=true;state.textContent='请在服务电脑上双击 start.bat 打开管理员页面';rooms.replaceChildren();return}
  if(!res.ok)throw Error()
  const info=await res.json()
+ workspace.hidden=false
  state.textContent=info.status
- const key=JSON.stringify([info.address,info.rooms])
+ const key=JSON.stringify(info.rooms)
  if(previous===key)return
  previous=key;rooms.replaceChildren()
- for(const [name,code] of info.rooms){
+ for(const [name,code,uuid] of info.rooms){
   const row=document.createElement('article')
-  row.innerHTML='<b></b><button>复制邀请</button><button class="code">房间码</button><a target="_blank" rel="noopener">进入聊天</a>'
+  row.innerHTML='<b></b><code style="letter-spacing:1px"></code><button>复制邀请码</button><button class="secondary">换码</button>'
   row.firstChild.textContent=name
-  row.lastChild.href='LOCAL_BASE/#'+code
+  const formatted=code.match(/.{4}/g).join('-')
+  row.querySelector('code').textContent=formatted
   const btn=row.querySelector('button')
-  row.querySelector('.code').onclick=()=>prompt('仅发给本房间成员',code)
-  btn.disabled=!info.address
   btn.onclick=async()=>{
-    const url=info.address+'/#'+code
-    try{await navigator.clipboard.writeText(url);btn.textContent='已复制';setTimeout(()=>btn.textContent='复制邀请',1500)}
-    catch{prompt('复制本房间邀请链接',url)}
+    try{await navigator.clipboard.writeText(formatted);btn.textContent='已复制';setTimeout(()=>btn.textContent='复制邀请码',1500)}
+    catch{prompt('复制本房间邀请码',formatted)}
+  }
+  row.lastChild.onclick=async()=>{
+    if(!confirm('更换「'+name+'」的邀请码？旧码立即失效，已加入的成员不受影响。'))return
+    try{
+     const res=await fetch('/room-code',{method:'POST',headers:{...headers,'X-Room':uuid},body:name})
+     if(!res.ok)throw Error()
+     await refresh()
+    }catch{alert('请刷新后确认邀请码')}
   }
   rooms.append(row)
  }

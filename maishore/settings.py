@@ -4,7 +4,41 @@ import threading
 import tomlkit
 import win32crypt
 
+from . import persona as card
+
 lock = threading.Lock()
+
+
+def set_stickers(app):
+    bot = app / "config/bot_config.toml"
+    doc = tomlkit.parse(bot.read_text("utf8"))
+    style = doc["chat"]["reply_style"]
+    marker = "\n可用表情编号和场景："
+    current = style["group_chat_prompt"]
+    updated = (
+        current.partition(marker)[0].partition("\nMAISHORE_GALLERY_")[0]
+        + "\nMAISHORE_GALLERY_"
+        + app.name
+    )
+    if current != updated:
+        style["group_chat_prompt"] = updated
+        tmp = bot.with_suffix(".new")
+        tmp.write_text(tomlkit.dumps(doc), "utf8")
+        tmp.replace(bot)
+
+
+def participation(app):
+    path = app / "config/participation.json"
+    policy = {
+        "silence": "auto",
+        "minutes": 15,
+        "burst": 0,
+        "pictureGap": 0,
+    }
+    if path.exists():
+        policy.update(json.loads(path.read_text("utf8")))
+    policy.pop("pictureChance", None)
+    return policy
 
 
 def settings(home, app, body=None):
@@ -16,6 +50,8 @@ def settings(home, app, body=None):
     timing = d["chat"]["reply_timing"]
     style = d["expression"]["learning_list"][0]
     jargon = d["jargon"]["learning_list"][0]
+    policy = participation(app)
+    splitter = d["response_splitter"]
     if body is not None:
         data = json.loads(body)
 
@@ -28,12 +64,45 @@ def settings(home, app, body=None):
         talk, count = int(data["talk"]), int(data["contextCount"])
         if not 0 <= talk <= 100 or not 5 <= count <= 150:
             raise ValueError
+        sections = card.split(persona["personality"])
+        sections.update({k: data[k] for k in card.SECTIONS if k in data})
         persona.update(
-            personality=field("roleText", 6000),
+            personality=card.compose(sections),
             behavior_style=field("behaviorText"),
             reply_style=field("replyText"),
         )
-        timing["talk_value"] = talk / 100
+        gap = int(data.get("pictureGap", policy["pictureGap"]))
+        if not 0 <= gap <= 1440:
+            raise ValueError
+        mode = data["debounce"]
+        minutes, burst, split = (
+            int(data["minutes"]),
+            int(data["burst"]),
+            int(data["split"]),
+        )
+        if (
+            mode not in ("off", "fast", "natural", "steady")
+            or data["silence"] not in ("off", "auto", "fixed")
+            or not 1 <= minutes <= 1440
+            or not 0 <= burst <= 10
+            or not 1 <= split <= 6
+            or (burst and split > burst)
+        ):
+            raise ValueError
+        policy.update(
+            silence=data["silence"],
+            minutes=minutes,
+            burst=burst,
+            pictureGap=gap,
+        )
+        timing.update(
+            talk_value=talk / 100,
+            message_debounce_mode=mode,
+            mentioned_bot_reply=data["mention"] is True,
+            inevitable_at_reply=data["atReply"] is True,
+            planner_message_steering=data["steer"] is True,
+        )
+        splitter.update(max_split_num=split, enable=split > 1)
         d["chat"]["max_context_size"] = count
         style["learn"] = data["learnStyle"] is True
         jargon["learn"] = data["learnJargon"] is True
@@ -58,9 +127,18 @@ def settings(home, app, body=None):
         temp = bot.with_suffix(".new")
         temp.write_text(tomlkit.dumps(d), "utf8")
         temp.replace(bot)
+        temp = bot.with_suffix(".policy")
+        temp.write_text(json.dumps(policy), "utf8")
+        temp.replace(bot.with_name("participation.json"))
     return {
+        **policy,
+        "split": splitter["max_split_num"] if splitter["enable"] else 1,
+        "debounce": timing["message_debounce_mode"],
+        "mention": timing["mentioned_bot_reply"],
+        "atReply": timing["inevitable_at_reply"],
+        "steer": timing["planner_message_steering"],
         "vecEnabled": bool(v.get("enabled")),
-        "roleText": persona["personality"],
+        **card.split(persona["personality"]),
         "behaviorText": persona["behavior_style"],
         "replyText": persona["reply_style"],
         "talk": round(timing["talk_value"] * 100),

@@ -1,0 +1,192 @@
+<section class="pilot" id="gallery">
+<style>
+#gallery .piece{margin:16px 0;padding:16px;border:1px solid #dbe3f1;border-radius:15px}
+#gallery .picRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#gallery img{width:76px;height:76px;object-fit:contain;border-radius:12px;background:#f4f7fd}
+#gallery .caption{flex:1;min-width:150px}
+#gallery .switch{display:flex;align-items:center;gap:5px}
+#gallery input[type=checkbox]{flex:none}
+#gallery button{padding:10px 13px}
+#gallery input[type=file]{font-size:13px}
+#gallery .rule{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px}
+#gallery .rule label{margin:5px 0;font-size:13px}
+#gallery .rule input{padding:8px}
+#gallery .rule:last-of-type{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:650px){#gallery .rule,#gallery .rule:last-of-type{grid-template-columns:1fr 1fr}}
+#gallery .rule input{margin-top:6px}
+#gallery .forecast{background:#eef4ff;color:#24479a;border-radius:12px;padding:12px;font-size:14px;line-height:1.7}
+#gallery .forecast strong{display:block;font-size:15px}
+#gallery .status{flex:1;font-size:13px;color:#426198}
+#gallery .piece details{border:0;margin-top:6px}
+#gallery summary{padding:7px 0}
+#gallery .cardTitle{flex:1;min-width:145px;overflow-wrap:anywhere}
+#gallery .cardTitle strong{display:block;font-size:16px}
+#gallery textarea{min-height:65px}
+#gallery .piece{margin:9px 0;padding:12px 16px}
+#gallery .piece img{width:68px;height:68px}
+#gallery .summary{color:#486188;font-size:13px}
+#gallery .controls{padding:15px 18px;background:#f0f5ff;border-radius:14px;margin-top:14px}
+#gallery .controls output{font-size:18px;font-weight:bold}
+#gallery #picList{max-height:72vh;overflow:auto;padding-right:4px}
+#gallery #picList:has(details[open]){max-height:none;overflow:visible}
+</style>
+<h2>大肥鱼的共享图库</h2>
+<small>每张图单独设置，所有房间共用。修改后请点单张图的「保存」。大肥鱼根据场景说明选图，选中后才计算概率。每个房间单独计算重复次数。停用或删除不影响已经发出的消息。</small>
+<div class="controls">
+<label>全部聊天室的发图总概率　<output id="pictureRate"></output>
+<input type="range" min="0" max="100" step="1" value="100" id="pictureChance" disabled></label>
+<p id="pictureExample"></p><button id="setRate" disabled>保存总概率</button> <small id="rateNote" role="status"></small>
+</div>
+<template id="picTemplate">
+<div class="piece">
+<div class="picRow">
+<img alt="图片预览">
+<div class="cardTitle"><strong></strong><span class="summary"></span></div>
+<label class="switch"><input type="checkbox" checked>允许发送</label>
+</div>
+<details class="edit"><summary>编辑图片属性与频率</summary>
+<div class="rule">
+<label>表情名称<input name="name" type="text" maxlength="40"></label>
+<label>情绪标签<input name="emotion" type="text" maxlength="16" value="其他"></label>
+<label>情绪强度（1–10）<input type="number" name="intensity" min="1" max="10" value="5" required></label>
+<label>喜爱程度（1–10）<input type="number" name="preference" min="1" max="10" value="5" required></label>
+</div>
+<label>适用场景<textarea name="label" maxlength="240" placeholder="例如 开心，群友分享好消息时用"></textarea></label>
+<label>不适用场景<textarea name="avoid" maxlength="240"></textarea></label>
+<div class="rule">
+<label>单图冷却（秒）<input type="number" name="cooldown" min="0" max="86400" value="60" required></label>
+<label>窗口最多次数（0 不限）<input type="number" name="maxUses" min="0" max="100" value="3" required></label>
+<label>基础概率（%）<input type="number" min="0" max="100" name="chance" value="100" required></label>
+<label>回看最近几分钟<input type="number" min="1" max="1440" name="minutes" value="5" required></label>
+<label>每发一次降低（%）<input type="number" min="0" max="100" name="decay" value="50" required></label>
+</div>
+<div class="forecast" aria-live="polite"></div>
+<small>降低 0% 保持固定概率，降低 100% 则在这段时间内不重复。预览已乘总概率。未过单图冷却或房间最短发图间隔时不会发出。</small>
+<div class="picRow"><span class="status" role="status"></span><button class="secondary">保存</button><button class="danger">删除</button></div>
+</details>
+</div>
+</template>
+<h3>添加图片</h3>
+<small>最多 64 张，每张不超过 5 MB，支持 PNG、JPEG、WebP 和 GIF。图片留在本机，模型只看到选图所需的文字。</small>
+<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" id="picFile">
+<div id="picDraft"></div>
+<small role="status" id="picStatus"></small>
+<input id="picSearch" type="search" placeholder="搜索表情名称、情绪和场景" aria-label="搜索共享图库">
+<div id="picList"></div>
+<script>
+window.addEventListener('DOMContentLoaded',()=>{
+ let savedRate=100
+ function ratePreview(){
+  const rate=Number(pictureChance.value)
+  pictureRate.value=rate+'%'
+  pictureExample.textContent=rate?'大肥鱼选中一张基础概率 50% 的图，首次发送机会为 50% × '+rate+'% = '+(rate/2)+'%。重复发送还会递减。':'关闭所有房间的发图，保留文字回复和已有图片。'
+  rateNote.textContent=rate===savedRate?'':'预览中，保存后生效'
+  gallery.querySelectorAll('.piece').forEach(row=>row.preview())
+ }
+ pictureChance.oninput=ratePreview
+ setRate.onclick=async()=>{
+  gallery.inert=true
+  try{
+   const r=await fetch('/stickers',{method:'POST',headers,body:JSON.stringify({action:'rate',chance:Number(pictureChance.value)})})
+   if(!r.ok)throw Error()
+   savedRate=Number(pictureChance.value);rateNote.textContent='已保存，所有房间生效'
+  }catch{rateNote.textContent='未能保存，请刷新核对'}finally{gallery.inert=false}
+ }
+ const lazy=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){
+   lazy.unobserve(entry.target);entry.target.loadImage()
+  }
+ },{rootMargin:'200px'})
+ picSearch.oninput=()=>{
+  for(const row of picList.children)row.hidden=!row.searchText.includes(picSearch.value.trim().toLowerCase())
+ }
+ const card=item=>{
+  const row=picTemplate.content.firstElementChild.cloneNode(true)
+  const img=row.querySelector('img'),label=row.querySelector('[name=label]'),on=row.querySelector('[type=checkbox]')
+  const save=row.querySelector('.secondary'),del=row.querySelector('.danger'),status=row.querySelector('.status')
+  const numbers=[...row.querySelectorAll('input[type=number]')]
+  const all=[...row.querySelectorAll('[name]')]
+  const read=()=>Object.fromEntries(all.map(n=>[n.name,n.type==='number'?n.valueAsNumber:n.value.trim()]))
+  const preview=()=>{
+   const box=row.querySelector('.forecast')
+   const values=read()
+   row.searchText=[values.name,values.emotion,values.label,values.avoid].join(' ').toLowerCase()
+   row.querySelector('.cardTitle strong').textContent=values.name||values.label||'新表情'
+   row.querySelector('.summary').textContent=values.emotion+' · 强度 '+values.intensity+' · 首次 '+Number((values.chance*Number(pictureChance.value)/100).toFixed(2))+'%'
+   if(numbers.some(n=>!n.validity.valid)){box.textContent='请检查每项数值是否在允许范围内。';return}
+   const {chance,minutes,decay,maxUses}=values
+   if(!on.checked||!chance||!Number(pictureChance.value)){box.textContent='大肥鱼不会发送这张图。';return}
+   const rate=n=>maxUses&&n>=maxUses?'达到上限':Number((chance*Number(pictureChance.value)/100*((100-decay)/100)**n).toFixed(2))+'%'
+   box.innerHTML='<strong>最近 '+minutes+' 分钟内，这张图在本房间发过几次？</strong>没发过 '+rate(0)+'　→　发过 1 次 '+rate(1)+'　→　发过 2 次 '+rate(2)+'<br>每次发送满 '+minutes+' 分钟后，就不再计入。'
+  }
+  if(item){
+   label.value=item.label;on.checked=item.allowed
+   all.forEach(n=>n.value=item[n.name])
+   img.loading='lazy'
+   img.loadImage=()=>fetch('/sticker/'+item.id,{headers}).then(r=>{if(!r.ok)throw Error();return r.blob()}).then(blob=>{
+    if(row.isConnected)img.src=URL.createObjectURL(blob)
+   }).catch(()=>{img.alt='预览失败'})
+   lazy.observe(img)
+  }else{
+   row.querySelector('.edit').open=true
+   label.id='picLabel';on.id='picEnabled';save.id='picAdd';save.textContent='加入图库';del.hidden=true
+   img.hidden=true
+   picFile.onchange=()=>{
+    if(img.src)URL.revokeObjectURL(img.src)
+    const file=picFile.files[0];img.hidden=!file
+    if(file)img.src=URL.createObjectURL(file)
+   }
+  }
+  row.preview=preview
+  row.oninput=()=>{preview();status.textContent='尚未保存'}
+  on.onchange=()=>row.querySelector('.edit').open=true
+  preview()
+  const sendChange=async action=>{
+   if(action!=='delete'&&(!label.value.trim()||numbers.some(n=>!n.reportValidity()))){status.textContent='请填好场景和频率';return}
+   const data={action,id:item?.id,allowed:on.checked,...read()}
+   if(!data.name)data.name=data.label.slice(0,40)
+   if(!data.emotion)data.emotion='其他'
+   gallery.inert=true;status.textContent='处理中…'
+   try{
+    if(action==='add'){
+     const file=picFile.files[0]
+     if(!file||file.size>5242880){status.textContent='请选择 5 MB 以内的图片';return}
+     data.image=await new Promise((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onload=()=>resolve(reader.result.split(',')[1])
+      reader.onerror=reject;reader.readAsDataURL(file)
+     })
+    }
+    const res=await fetch('/stickers',{method:'POST',headers,body:JSON.stringify(data)})
+    if(!res.ok)throw Error()
+    if(action==='delete'){lazy.unobserve(img);URL.revokeObjectURL(img.src);row.remove()}
+    if(action==='add'){
+     URL.revokeObjectURL(img.src);picFile.value='';picDraft.replaceChildren(card(null))
+    }
+    if(action==='edit'){row.querySelector('[name=name]').value=data.name;row.querySelector('[name=emotion]').value=data.emotion;preview()}
+    status.textContent='已保存'
+    await load()
+   }catch{status.textContent='操作失败，请检查格式和表情名称是否重复。'}
+   finally{gallery.inert=false}
+  }
+  save.onclick=()=>sendChange(item?'edit':'add')
+  del.onclick=()=>{if(confirm('从共享图库删除这张图片？'))sendChange('delete')}
+  if(item)row.dataset.id=item.id
+  return row
+ }
+ async function load(){
+  const res=await fetch('/stickers',{headers})
+  if(!res.ok)return
+  const info=await res.json(),items=info.items
+  if(pictureChance.disabled||Number(pictureChance.value)===savedRate)pictureChance.value=info.chance
+  savedRate=info.chance;pictureChance.disabled=setRate.disabled=false
+  ratePreview()
+  picStatus.textContent=items.length?'已启用 '+items.filter(s=>s.allowed&&s.chance).length+' / '+items.length+' 张':'图库为空，添加第一张图片后即可使用'
+  for(const item of items)if(!picList.querySelector('[data-id="'+item.id+'"]'))picList.append(card(item))
+  picSearch.oninput()
+ }
+ picDraft.replaceChildren(card(null))
+ load().catch(()=>picStatus.textContent='图库加载失败')
+})
+</script>
+</section>
