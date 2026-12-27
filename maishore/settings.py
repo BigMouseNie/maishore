@@ -34,6 +34,7 @@ def participation(app):
         "minutes": 15,
         "burst": 0,
         "pictureGap": 0,
+        "checkBeforeSend": True,
     }
     if path.exists():
         policy.update(json.loads(path.read_text("utf8")))
@@ -132,6 +133,8 @@ def settings(home, app, body=None):
             minutes=minutes,
             burst=burst,
             pictureGap=gap,
+            checkBeforeSend=data.get("checkBeforeSend", policy["checkBeforeSend"])
+            is True,
         )
         timing.update(
             talk_value=talk / 100,

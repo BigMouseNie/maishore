@@ -68,6 +68,23 @@ def terms(text):
     }
 
 
+def query_text(recent):
+    """Use previous turns only when the newest one is a follow-up."""
+    lines = [
+        re.sub(r"^[＠@](?:大肥鱼|ai\b)\s*", "", line, flags=re.IGNORECASE).strip()
+        for line in recent
+    ]
+    latest = lines[-1] if lines else ""
+    if not latest:
+        return ""
+    if re.fullmatch(
+        r"(?:我也[是想要]?|我也是这样|同上|确实|对啊?|然后呢|这个|那个|来一张|再来一张|发个表情包?)[？?！!。]*",
+        latest,
+    ):
+        return "\n".join(lines)[-500:]
+    return latest[-350:]
+
+
 class Search:
     def __init__(self, config):
         self.config = config
@@ -148,22 +165,48 @@ class Search:
             return vector
 
     def select(self, room, policy):
+        rows, report = self.rank(room, policy)
+        room.record(
+            "表情检索",
+            report["summary"],
+            ms=report["ms"],
+            candidates=[r["name"] for r in rows],
+        )
+        return rows
+
+    def rank(self, room, policy, sample=None):
+        """Share ranking rules without changing live context during a preview."""
+        start = time.monotonic()
+        report = {"candidates": [], "filtered": [], "summary": "", "ms": 0}
+
+        def finish(rows, reason):
+            report["ms"] = round((time.monotonic() - start) * 1000)
+            report["summary"] = reason
+            return rows, report
+
         with chat.lock:
-            if (
-                room.retired.is_set()
-                or not room.recent
-                or not media.multiplier(chat.db)
-            ):
-                return []
-            text = "\n".join(room.recent)[-500:]
+            if room.retired.is_set():
+                return finish([], "房间已停用")
+            text = query_text([sample] if sample is not None else room.recent)
+            if not text:
+                return finish([], "没有可检索的文字")
+            if not media.multiplier(chat.db):
+                return finish([], "全局发图已关闭")
+            rows = []
             now = time.time()
-            rows = [
-                r
-                for r in media.catalog(chat.db)
-                if r["allowed"]
-                and r["chance"]
-                and media.probability(chat.db, room.number, policy, r["id"], now) > 0
-            ]
+            for row in media.catalog(chat.db):
+                _, reason = media.eligibility(
+                    chat.db, room.number, policy, row["id"], now
+                )
+                if reason:
+                    if sample is not None:
+                        report["filtered"].append(
+                            {"name": row["name"], "reason": reason}
+                        )
+                else:
+                    rows.append(row)
+            if not rows:
+                return finish([], "没有可用表情")
             vectors = (
                 {
                     sid: (sig, blob)
@@ -174,53 +217,98 @@ class Search:
                 if self.config
                 else {}
             )
-        if not rows or not text.strip():
-            return []
-        query = self.query(room, text) if vectors else None
+        query = None
+        if vectors:
+            if sample is None:
+                query = self.query(room, text)
+            else:
+                try:
+                    query = embed(self.config, [text])[0]
+                except (
+                    httpx.HTTPError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    OverflowError,
+                ):
+                    pass
         words = terms(text)
         results = []
+        methods = set()
         for row in rows:
             desc = description(row)
             saved = vectors.get(row["id"])
-            if (
+            semantic = bool(
                 query
                 and saved
                 and saved[0] == signature(self.config, desc)
                 and len(saved[1]) == PACK.size
-            ):
+            )
+            method = "向量" if semantic else "文字"
+            methods.add(method)
+            if semantic:
                 score = sum(
                     a * b for a, b in zip(query, PACK.unpack(saved[1]), strict=True)
                 )
-                if score < 0.42:
-                    continue
+                passed = score >= 0.42
+                reason = f"相似度 {score:.3f} 低于 0.42"
             else:
                 matches = words & terms(desc)
-                if not matches:
-                    continue
                 score = min(0.8, 0.35 + 0.1 * len(matches))
-            results.append((score + row["preference"] * 0.003, row))
+                passed = bool(matches)
+                reason = "文字无重合"
+            if not passed:
+                if sample is not None:
+                    report["filtered"].append({"name": row["name"], "reason": reason})
+                continue
+            results.append((score + row["preference"] * 0.003, row, score, method))
         results.sort(key=lambda pair: pair[0], reverse=True)
         chosen = []
         with chat.lock:
             if room.retired.is_set() or not media.multiplier(chat.db):
-                return []
+                return finish([], "已停用")
             current = {s["id"]: s for s in media.catalog(chat.db)}
             now = time.time()
-            for _, row in results:
-                if (
-                    current.get(row["id"]) == row
-                    and media.probability(chat.db, room.number, policy, row["id"], now)
-                    > 0
-                ):
-                    chosen.append(row)
-                    if len(chosen) == 5:
-                        break
-        return chosen
+            for _, row, score, method in results:
+                chance, reason = media.eligibility(
+                    chat.db, room.number, policy, row["id"], now
+                )
+                if current.get(row["id"]) != row:
+                    reason = "配置已变化，请重试"
+                if reason or len(chosen) >= 5:
+                    if sample is not None:
+                        report["filtered"].append(
+                            {"name": row["name"], "reason": reason or "排名在前五之外"}
+                        )
+                    continue
+                chosen.append(row)
+                if sample is not None:
+                    report["candidates"].append(
+                        {
+                            "id": row["id"],
+                            "name": row["name"],
+                            "method": method,
+                            "score": round(score, 3),
+                            "percent": round(chance * 100, 2),
+                            "label": row["label"],
+                            "avoid": row["avoid"],
+                        }
+                    )
+        mode = " / ".join(sorted(methods))
+        if vectors and not query:
+            mode += "（向量暂不可用）"
+        return finish(chosen, f"{mode} · {len(chosen)} 张候选")
 
     def inject(self, payload):
         from .rooms import directory, rooms
 
         replacements = {}
+        targets = set()
+        # MaiBot 1.5's final reply instruction otherwise prohibits sticker markup.
+        endings = [
+            f"请注意不要输出多余内容(包括不必要的前后缀，冒号，{extra}表情包，at或 @等 )，只输出发言内容就好。\n现在，你说："
+            for extra in ("", "括号，")
+        ]
 
         def replace(match):
             bot = match[1]
@@ -229,6 +317,7 @@ class Search:
                     room = next((r for r in rooms.values() if r.bot == bot), None)
                 result = ""
                 if room:
+                    targets.add(room)
                     try:
                         result = media.candidate_prompt(
                             self.select(room, settings.participation(directory(bot)))
@@ -238,13 +327,34 @@ class Search:
                 replacements[bot] = result
             return replacements[bot]
 
+        parts = []
         for message in payload.get("messages", []):
             if not isinstance(message, dict):
                 continue
             content = message.get("content")
             if isinstance(content, str):
-                message["content"] = MARK.sub(replace, content)
+                parts.append((message, "content"))
             elif isinstance(content, list):
-                for part in content:
-                    if isinstance(part, dict) and isinstance(part.get("text"), str):
-                        part["text"] = MARK.sub(replace, part["text"])
+                parts.extend(
+                    (part, "text")
+                    for part in content
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
+        if not any(MARK.search(part[key]) for part, key in parts):
+            return
+        for part, key in parts:
+            part[key] = MARK.sub(replace, part[key])
+        target = next(iter(targets)) if len(targets) == 1 else None
+        if not any(replacements.values()):
+            return target
+        for part, key in reversed(parts):
+            tail = part[key].rstrip()
+            for ending in endings:
+                if tail.endswith(ending):
+                    part[key] = tail[: -len(ending)] + (
+                        "只输出群聊发言。若群友明确想看表情或情绪和候选图很贴切，"
+                        "请在同一行文字末尾紧跟一个 [sticker:编号]，编号用上方候选中的数字。"
+                        "不合适就只发文字。别说自己已经发图，系统可能因冷却跳过图片。\n现在，你说："
+                    )
+                    return target
+        return target

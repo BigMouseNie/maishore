@@ -8,6 +8,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from maishore import chat, media, retrieval, rooms
 
+assert retrieval.query_text(["午饭", "@大肥鱼 晚安"]) == "晚安"
+assert retrieval.query_text(["@大肥鱼 早安", "我也是"]) == "早安\n我也是"
+assert not retrieval.query_text(["早安", "@大肥鱼"])
+
 
 def fake(config, texts):
     return [retrieval.unit([1, 0] + [0] * 1022) for _ in texts]
@@ -48,12 +52,25 @@ with (
     for room in (first, second):
         room.recent.append("开心")
         assert len(search.select(room, policy)) == 5
-    assert calls.call_count == 4
+    cache = first.search_cache
+    assert search.rank(first, policy, "测试")[1]["candidates"][0]["score"] == 1
+    assert first.search_cache is cache and first.recent[-1] != "测试"
+    assert calls.call_count == 5
+    ending = "请注意不要输出多余内容(包括不必要的前后缀，冒号，表情包，at或 @等 )，只输出发言内容就好。\n现在，你说："
+    payload = {
+        "messages": [
+            {"content": "MAISHORE_GALLERY_" + first.bot},
+            {"content": [{"text": ending}]},
+        ]
+    }
+    search.inject(payload)
+    assert "[sticker:" in payload["messages"][0]["content"]
+    assert "候选中的数字" in payload["messages"][1]["content"][0]["text"]
     for i in range(1, 7):
         media.record_send(db, 1, i)
     first.recent.append("别的消息")
     assert not search.select(first, policy)
-    assert len(search.select(second, policy)) == 5 and calls.call_count == 4
+    assert len(search.select(second, policy)) == 5 and calls.call_count == 5
     payload = {"messages": [{"content": "角色 MAISHORE_GALLERY_" + first.bot}]}
     search.inject(payload)
     assert payload["messages"][0]["content"] == "角色 "

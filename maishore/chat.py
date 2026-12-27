@@ -102,12 +102,12 @@ def page(room, after=0, before=0):
     # A fresh device starts at the tail. Returning devices resume from their cursor.
     if after:
         rows = db.execute(
-            "SELECT seq,uid,nick,body,stamp,kind FROM messages WHERE room=? AND seq>? ORDER BY seq LIMIT 31",
+            "SELECT seq,uid,nick,body,stamp,kind,asset_id FROM messages WHERE room=? AND seq>? ORDER BY seq LIMIT 31",
             (room, after),
         ).fetchall()
         return rows[:30], len(rows) > 30
     rows = db.execute(
-        "SELECT seq,uid,nick,body,stamp,kind FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30",
+        "SELECT seq,uid,nick,body,stamp,kind,asset_id FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30",
         (room, before or 2**63 - 1),
     ).fetchall()
     return rows[::-1], False
@@ -115,8 +115,8 @@ def page(room, after=0, before=0):
 
 def add(room, uid, name, body, nonce, attachment=None):
     with db:
-        sql = """INSERT INTO messages(room,seq,uid,nick,body,stamp,nonce,kind,mime,image)
-            VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?),?,?,?,?,?,?,?,?)
+        sql = """INSERT INTO messages(room,seq,uid,nick,body,stamp,nonce,kind,asset_id)
+            VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE room=?),?,?,?,?,?,?,?)
             ON CONFLICT(room,nonce) DO NOTHING"""
         added = db.execute(
             sql,
@@ -128,11 +128,11 @@ def add(room, uid, name, body, nonce, attachment=None):
                 body,
                 time.strftime("%m-%d %H:%M"),
                 nonce,
-                *(attachment[:3] if attachment else (None, None, None)),
+                *(attachment[:2] if attachment else (None, None)),
             ),
         ).rowcount
         if added and attachment:
-            media.record_send(db, room, attachment[3])
+            media.record_send(db, room, attachment[2])
         return added
 
 
@@ -180,10 +180,21 @@ class Chat(BaseHTTPRequestHandler):
                 auth = self.room()
                 if not auth:
                     return self.reply({}, 403)
-                pic = db.execute(
-                    "SELECT mime,image FROM messages WHERE room=? AND seq=? AND image IS NOT NULL",
-                    (auth[0], self.path[7:]),
-                ).fetchone()
+                value = self.path[7:]
+                if re.fullmatch("[0-9a-f]{64}", value):
+                    # An asset ID alone never grants access to the gallery.
+                    pic = db.execute(
+                        """SELECT mime,image FROM image_assets WHERE id=?
+                        AND EXISTS(SELECT 1 FROM messages WHERE room=? AND asset_id=?)""",
+                        (value, auth[0], value),
+                    ).fetchone()
+                else:
+                    # Legacy clients and pre-migration cached rows use room sequence numbers.
+                    pic = db.execute(
+                        """SELECT a.mime,a.image FROM messages m
+                        JOIN image_assets a ON m.asset_id=a.id WHERE m.room=? AND m.seq=?""",
+                        (auth[0], value),
+                    ).fetchone()
             if not pic:
                 return self.reply({}, 404)
             return self.reply(pic[1], 200, pic[0])
@@ -208,7 +219,7 @@ class Chat(BaseHTTPRequestHandler):
             if self.room() != auth:
                 return self.reply({}, 403)
             rows, more = page(room, after, before)
-            if after and not rows and self.headers.get("Wait") == "1":
+            if not before and not rows and self.headers.get("Wait") == "1":
                 lock.wait_for(
                     lambda: (
                         not self.room()
@@ -274,6 +285,13 @@ class Chat(BaseHTTPRequestHandler):
                 return self.reply({}, 403)
             uid, name = user
             new = add(room, uid, name, body, nonce)
+            if not new:
+                existing = db.execute(
+                    "SELECT uid,body FROM messages WHERE room=? AND nonce=?",
+                    (room, nonce),
+                ).fetchone()
+                if existing != (uid, body):
+                    return self.reply({}, 409)
             if new and self.forward_message:
                 self.forward_message(room, auth[1], uid, name, body, nonce)
             lock.notify_all()

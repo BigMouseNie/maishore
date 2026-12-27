@@ -26,3 +26,11 @@ __pycache__/
 Thumbs.db
 .DS_Store
 /MaiShore.exe
+
+# Local-only sticker annotation studio
+/studio.bat
+/maishore/labeler.py
+/web/labeler.html
+/tests/test_labeler.py
+/docs/images/studio.png
+/maishore/import_stickers.py

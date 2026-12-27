@@ -252,6 +252,10 @@ class Room:
     def __init__(self, number, uuid, bot, token):
         self.number, self.uuid, self.bot, self.token = number, uuid, bot, token
         self.group = str(int(uuid[:15], 16))
+        self.events = deque(maxlen=100)
+        self.event_version = 0
+        self.event_epoch = secrets.token_hex(8)
+        self.last_input = None
         self.recent = deque(maxlen=3)
         self.search_lock = threading.Lock()
         self.search_cache = None
@@ -260,6 +264,15 @@ class Room:
         self.online = threading.Event()
         self.wake = threading.Event()
         self.worker = threading.Thread(target=self.run, daemon=True)
+
+    def record(self, title, detail="", **extra):
+        # Only operational metadata belongs here. Never store prompts or message bodies.
+        with chat.lock:
+            if not self.retired.is_set():
+                self.event_version += 1
+                self.events.appendleft(
+                    {"time": time.time(), "title": title, "detail": detail, **extra}
+                )
 
     def receive(self, data):
         info = data.get("message_info") or {}
@@ -279,13 +292,29 @@ class Room:
                     (self.number, limit),
                 ).fetchall()
                 if len(recent) == limit and all(r[0] == "bot" for r in recent):
+                    self.record("跳过回复", "已达到本房间连续气泡上限")
                     return
-            body, attachment = media.choose(chat.db, body, self.number, policy)
+            report = {}
+            body, attachment = media.choose(chat.db, body, self.number, policy, report)
+            if report.get("reason"):
+                self.record(
+                    "未发图",
+                    report["reason"],
+                    sticker=report["sticker"],
+                    percent=report["percent"],
+                )
             if not body:
                 return
-            chat.add(
+            added = chat.add(
                 self.number, "bot", "大肥鱼", body[:4000], "mai-" + str(mid), attachment
             )
+            if added:
+                extra = report if attachment else {}
+                if self.last_input is not None:
+                    extra["sinceInput"] = round(
+                        (time.monotonic() - self.last_input) * 1000
+                    )
+                self.record("已发图" if attachment else "已发文字", **extra)
             chat.lock.notify_all()
 
     def run(self):
@@ -310,6 +339,7 @@ class Room:
                     close_timeout=1,
                 ) as ws:
                     self.online.set()
+                    self.record("麦麦已连接")
                     retries = 0
                     while not self.retired.is_set():
                         while pending is not None or not self.outbox.empty():
@@ -322,6 +352,8 @@ class Room:
                         except TimeoutError:
                             continue
             except Exception as exc:  # noqa: BLE001 - Keep the room bridge alive across worker restarts.
+                if self.online.is_set() or not retries:
+                    self.record("等待连接", type(exc).__name__)
                 self.online.clear()
                 print("房间", self.number, "等待连接", type(exc).__name__, flush=True)
                 retries += 1 if type(exc).__name__ == "InvalidStatus" else 10
@@ -417,7 +449,16 @@ class RoomChat(chat.Chat):
             target.outbox.put_nowait(
                 make_packet(target.group, title, uid, name, body, nonce)
             )
+            target.last_input = time.monotonic()
+            target.record(
+                "收到提及"
+                if re.match(r"^[＠@](?:大肥鱼|ai\b)", body, re.IGNORECASE)
+                else "收到普通消息",
+                "等待实例启动" if not target.wake.is_set() else "已加入队列",
+            )
             target.recent.append(body[-350:])
             target.wake.set()
         except queue.Full:
+            if target:
+                target.record("队列已满", "未转发给麦麦")
             chat.add(room, "bot", "大肥鱼", "服务繁忙，消息未转发。", nonce + "-full")

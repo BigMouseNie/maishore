@@ -68,7 +68,7 @@ th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
 <button class="outline" id="copyCode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/></svg><span>复制邀请码</span></button></div>
 <div id="empty" hidden><p>新建一个聊天室，邀请朋友一起聊天。</p><br><button class="primary" id="firstRoom">＋ 新建聊天室</button></div>
 <div id="roomPanel">
-<nav><button data-tab="0">概览</button><button data-tab="1">角色</button><button data-tab="2">接话</button><button data-tab="3">记忆与学习</button><button data-tab="4">表情</button><button data-tab="5">房间设置</button></nav>
+<nav><button data-tab="0">概览</button><button data-tab="1">角色</button><button data-tab="2">接话</button><button data-tab="3">记忆与学习</button><button data-tab="4">表情</button><button data-tab="6">运行与调试</button><button data-tab="5">房间设置</button></nav>
 <div id="overview" data-page="0">
 <div class="cards">
 <section><div class="line"><span class="muted grow">群成员</span><button class="link" id="showMembers">本房间 ›</button></div><div class="number"><span id="memberCount"></span> <small>人</small></div></section>
@@ -88,6 +88,7 @@ th{color:#546681;font-weight:500}td:last-child,th:last-child{text-align:right}
 </div>
 <p>首次收到消息时启动本房间的麦麦。普通消息和提问都可能发给 DeepSeek 和百炼并产生费用。</p>
 </div>
+<!-- DIAGNOSTICS -->
 <!-- SETTINGS -->
 </div>
 <section id="models" class="pilot" hidden>
@@ -173,7 +174,7 @@ deleteForm.onsubmit=async e=>{
  finally{confirmId.disabled=cancelDelete.disabled=false}
 }
 const el=id=>document.getElementById(id),btn=el('saveSettings'),note=el('settingsNotice')
-const fields=['roleText','temperText','friendsText','contextText','voiceText','jokesText','abilityText','privacyText','secretText','actionText','refusalText','behaviorText','replyText','talk','mention','atReply','debounce','steer','silence','minutes','split','burst','pictureGap','contextCount','learnStyle','learnJargon']
+const fields=['roleText','temperText','friendsText','contextText','voiceText','jokesText','abilityText','privacyText','secretText','actionText','refusalText','behaviorText','replyText','talk','mention','atReply','debounce','steer','checkBeforeSend','silence','minutes','split','burst','pictureGap','contextCount','learnStyle','learnJargon']
 el('talk').oninput=()=>{
  const t=Number(el('talk').value)
  el('level').value=t+'%'
@@ -262,8 +263,8 @@ function showRoom(){
  if(!r.members.length)people.textContent='还没有成员，复制邀请码邀请朋友加入吧。'
 }
 function bar(){
- btn.hidden=tab===5||!config
- saveBar.hidden=!note.textContent&&(!tab||tab===5)
+ btn.hidden=tab>=5||!config
+ saveBar.hidden=tab===6||!note.textContent&&(!tab||tab===5)
 }
 function draw(){
  const local=!globalTab
@@ -282,6 +283,7 @@ function draw(){
  showRoom()
  bar()
  if(local&&current&&tab===4)loadAvailability()
+ diagnosticsView(local&&current&&tab===6?current.uuid:null)
  if(globalTab==='userTab')loadUsers()
  if(globalTab==='modelTab'&&vectorFields.disabled&&!savingVector)vectorSync(false)
  scrollTo(0,0)

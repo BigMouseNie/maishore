@@ -1,0 +1,123 @@
+<div data-page="6" id="diagnostics" class="grid" hidden>
+<style>
+#diagnostics .member{align-items:flex-start;gap:10px}
+#diagnostics img{width:58px;height:58px;background:#f4f7fe}
+#diagnostics time{font:12px/2 monospace;color:var(--muted)}
+#diagnostics .tag{flex:none}
+#diagnostics details{margin-top:16px}
+#diagnostics summary{color:var(--accent);cursor:pointer}
+#traceList,#excluded{max-height:58vh;overflow:auto;scrollbar-width:thin}
+#traceList .member{padding:12px 3px}
+#traceList small{display:block}
+#diagnostics .line{flex-wrap:wrap}
+#probeStatus{font-size:13px;color:var(--accent)}
+</style>
+<section>
+<h2>表情检索调试</h2>
+<p>使用本房间已保存的设置。不会发消息、写入记忆或改变冷却次数。</p>
+<form id="probeForm">
+<label>模拟一句群聊<textarea id="probeText" rows="3" maxlength="350" placeholder="比如，困到睁不开眼了，晚安" required></textarea></label>
+<div class="line"><button class="primary" id="runProbe">试选表情</button><span id="probeStatus" role="status"></span></div>
+</form>
+<p>启用向量时，测试文字可能发给百炼并产生费用。不会请求 DeepSeek。</p>
+<div id="probeResults"></div>
+<details id="excludedBox" hidden><summary id="excludedTitle"></summary><div id="excluded"></div></details>
+<div class="panel"><small>向量相似度最低 0.42，候选排序还考虑喜爱程度。文字匹配分和相似度不是同一指标。发送概率仅在大肥鱼选中该图之后生效。</small></div>
+</section>
+<section>
+<div class="line"><h2 class="grow">AI 运行记录</h2><button id="pauseLog" class="outline">暂停刷新</button></div>
+<p>本房间最近 100 个事件，仅在内存保留，重启或重置记忆后清空。</p>
+<div id="traceList"></div>
+<p id="traceStatus" role="status"></p>
+<div class="panel"><small>模型耗时只统计能关联本房间的请求。距上条群消息的时间不代表逐条回复耗时。没有后续事件时，可能仍在处理，也可能未接话，具体原因未知。</small></div>
+</section>
+</div>
+<script>
+let traceRequest=0,traceRoom=null,traceEpoch=0,traceTimer,paused=false,traceVersion=''
+const durationText=ms=>ms<1000?ms+' 毫秒':(ms/1000).toFixed(2)+' 秒'
+function clearProbe(){
+ for(const img of probeResults.querySelectorAll('img[src]'))URL.revokeObjectURL(img.src)
+ probeResults.replaceChildren()
+ excluded.replaceChildren()
+ excludedBox.open=false
+ excludedBox.hidden=true
+ probeStatus.textContent=''
+}
+function diagnosticsView(uuid){
+ if(uuid===traceRoom)return
+ traceRoom=uuid;traceEpoch++;traceVersion=''
+ clearTimeout(traceTimer)
+ paused=false;pauseLog.textContent='暂停刷新'
+ traceList.replaceChildren();traceStatus.textContent=''
+ clearProbe();probeText.value='';runProbe.disabled=false
+ if(uuid)readTrace(traceEpoch)
+}
+async function readTrace(epoch){
+ if(document.hidden||paused||epoch!==traceEpoch||!traceRoom)return
+ const seq=++traceRequest
+ try{
+  const data=await request('/room-events',{headers:{...roomHeaders(),'X-Event-Version':traceVersion}})
+  if(seq!==traceRequest||document.hidden||paused||epoch!==traceEpoch)return
+  if(data.events){
+   traceVersion=data.version
+   const rows=data.events.map(e=>{
+    const row=document.createElement('div')
+    row.className='member'
+    row.innerHTML='<time></time><div class="grow"><b></b><small></small></div>'
+    row.firstChild.textContent=new Date(e.time*1000).toLocaleTimeString('zh-CN',{hour12:false})
+    row.querySelector('b').textContent=e.title
+    const details=[e.detail]
+    if(e.ms!=null)details.push(durationText(e.ms))
+    if(e.sinceInput!=null)details.push('距最近群消息 '+durationText(e.sinceInput))
+    if(e.sticker)details.push('图片 #'+e.sticker+' · '+e.percent+'%')
+    if(e.candidates?.length)details.push(e.candidates.join('、'))
+    row.querySelector('small').textContent=details.filter(Boolean).join(' · ')
+    return row
+   })
+   traceList.replaceChildren(...rows)
+  }
+  traceStatus.textContent=traceList.childElementCount?'每 3 秒刷新 · 最新事件在上方':'暂无记录，群友发言后会显示在这里。'
+ }catch{if(epoch===traceEpoch)traceStatus.textContent='读取失败，稍后重试。'}
+ if(seq===traceRequest&&epoch===traceEpoch&&!document.hidden&&!paused)traceTimer=setTimeout(()=>readTrace(epoch),3000)
+}
+document.addEventListener('visibilitychange',()=>{
+ clearTimeout(traceTimer)
+ if(!document.hidden&&traceRoom&&!paused)readTrace(traceEpoch)
+})
+pauseLog.onclick=()=>{
+ paused=!paused;clearTimeout(traceTimer)
+ pauseLog.textContent=paused?'继续刷新':'暂停刷新'
+ if(paused)traceStatus.textContent='已暂停显示，后台继续记录。'
+ else readTrace(traceEpoch)
+}
+probeForm.onsubmit=async ev=>{
+ ev.preventDefault()
+ const epoch=traceEpoch,text=probeText.value.trim()
+ if(!text||!traceRoom||runProbe.disabled)return
+ clearProbe()
+ runProbe.disabled=true;probeStatus.textContent='正在检索…'
+ try{
+  const data=await request('/sticker-test',{headers:roomHeaders(),method:'POST',body:text})
+  if(epoch!==traceEpoch)return
+  probeStatus.textContent=data.summary+' · '+durationText(data.ms)
+  for(const [i,c] of data.candidates.entries()){
+   const row=item((i+1)+'. '+c.name,'#'+c.id+' · '+(c.method==='向量'?'相似度 ':'文字匹配分 ')+c.score,'选中后 '+c.percent+'%')
+   const img=document.createElement('img');img.alt='预览'
+   row.firstChild.replaceWith(img)
+   const desc=document.createElement('p')
+   desc.textContent=c.label+(c.avoid?'　避用场景 · '+c.avoid:'')
+   row.querySelector('.grow').append(desc)
+   probeResults.append(row)
+   fetch('/sticker/'+c.id,{headers}).then(r=>{if(!r.ok)throw Error();return r.blob()}).then(b=>{
+    if(img.isConnected)img.src=URL.createObjectURL(b)
+   }).catch(()=>img.alt='加载失败')
+  }
+  excludedTitle.textContent='查看未入选的 '+data.filtered.length+' 张图'
+  excludedBox.hidden=!data.filtered.length
+  for(const c of data.filtered){
+   const p=document.createElement('p');p.textContent=c.name+' · '+c.reason;excluded.append(p)
+  }
+ }catch{if(epoch===traceEpoch)probeStatus.textContent='测试失败，请刷新后重试。'}
+ finally{if(epoch===traceEpoch)runProbe.disabled=false}
+}
+</script>

@@ -64,6 +64,7 @@ def main():
             win32crypt.CryptProtectData(admin_key.encode(), None, None, None, None, 0)
         )
         timing.install()
+        timing.install_reply_check()
         gateway.token = prepare()
         gateway.key = key
         admin.vector = gateway.vector = settings.vector_config(HOME)

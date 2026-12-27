@@ -53,6 +53,8 @@
 <label><input type="checkbox" id="mention"> 提到名字或别名时也优先关注</label>
 <label>等群友说完再判断<select id="debounce"><option value="off">不等</option><option value="fast">快速</option><option value="natural">自然</option><option value="steady">沉稳</option></select></label>
 <label><input type="checkbox" id="steer"> 思考时遇到新消息，重新考虑回复（每轮最多 3 次）</label>
+<label><input type="checkbox" id="checkBeforeSend"> 发出第一条回复前检查新消息</label>
+<small>生成期间有新消息待处理时，先放下旧草稿，交给麦麦结合新消息再判断。为避免一直被打断，12 秒内最多暂缓一次。已经发出的消息不会撤回。</small>
 <h3>冷场后，她会再开口吗？</h3>
 <label>群友停止发言后　<select id="silence"><option value="auto">麦麦原生 · 按聊天节奏回看</option><option value="fixed">MaiShore · 等指定分钟再看</option><option value="off">关闭冷场回看和等待唤醒</option></select></label>
 <label id="duration">最后一位群友说完后等几分钟（1–1440）<input type="number" id="minutes" min="1" max="1440"></label>
@@ -73,7 +75,7 @@
 <section class="pilot"><h2>本房间发图</h2><label>两张图最少间隔几分钟（0–1440）<input type="number" id="pictureGap" min="0" max="1440"></label>
 
 <small>0 表示不限制。每张图的冷却、近期次数和概率递减按房间独立计算。</small>
-<div class="panel line"><span class="grow">全局发图概率</span><b id="globalRate"></b></div>
+<div class="panel line"><span class="grow">全局发图倍率</span><b id="globalRate"></b></div>
 <button class="link" data-global="galleryTab">管理共享图库 ›</button></section>
 <section><h2>本房间可用表情</h2><p>显示按已保存规则选中后能发出的概率，暂时受限的图片显示为 0%。</p><div id="availability"></div></section></div>
 <section class="pilot" data-page="5" hidden><h2>房间设置</h2>

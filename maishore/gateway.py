@@ -1,5 +1,6 @@
 import json
 import secrets
+import time
 from http.server import BaseHTTPRequestHandler
 
 import httpx
@@ -18,6 +19,7 @@ class Gateway(BaseHTTPRequestHandler):
             not vector and self.path != "/v1/chat/completions"
         ) or not secrets.compare_digest(auth, "Bearer " + self.server.token):
             return self.send_error(403)
+        room = None
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size < 4000000:
@@ -37,7 +39,8 @@ class Gateway(BaseHTTPRequestHandler):
             else:
                 url, key = "https://api.deepseek.com/chat/completions", self.server.key
                 payload["model"] = "deepseek-v4-flash"
-                self.server.search.inject(payload)
+                room = self.server.search.inject(payload)
+            started = time.monotonic()
             with httpx.stream(
                 "POST",
                 url,
@@ -58,6 +61,14 @@ class Gateway(BaseHTTPRequestHandler):
                 self.end_headers()
                 for chunk in r.iter_bytes():
                     self.wfile.write(chunk)
+                if room:
+                    room.record(
+                        "对话模型请求",
+                        f"HTTP {r.status_code}",
+                        ms=round((time.monotonic() - started) * 1000),
+                    )
         except (httpx.HTTPError, OSError, TypeError, ValueError, AttributeError) as exc:
+            if room:
+                room.record("模型连接异常", type(exc).__name__)
             print("模型连接异常", type(exc).__name__, flush=True)
             self.close_connection = True

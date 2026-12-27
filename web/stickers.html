@@ -33,9 +33,9 @@
 <h2>大肥鱼的共享图库</h2>
 <small>每张图单独设置，所有房间共用。修改后请点单张图的「保存」。大肥鱼根据场景说明选图，选中后才计算概率。每个房间单独计算重复次数。停用或删除不影响已经发出的消息。</small>
 <div class="controls">
-<label>全部聊天室的发图总概率　<output id="pictureRate"></output>
-<input type="range" min="0" max="100" step="1" value="100" id="pictureChance" disabled></label>
-<p id="pictureExample"></p><button class="primary" id="setRate" disabled>保存总概率</button> <small id="rateNote" role="status"></small>
+<label>全部聊天室的发图倍率　<output id="pictureRate"></output>
+<input type="range" min="0" max="200" step="1" value="100" id="pictureChance" disabled></label>
+<p id="pictureExample"></p><button class="primary" id="setRate" disabled>保存倍率</button> <small id="rateNote" role="status"></small>
 </div>
 <template id="picTemplate">
 <div class="piece">
@@ -61,7 +61,7 @@
 <label>每发一次降低（%）<input type="number" min="0" max="100" name="decay" value="50" required></label>
 </div>
 <div class="forecast" aria-live="polite"></div>
-<small>降低 0% 保持固定概率，降低 100% 则在这段时间内不重复。预览已乘总概率。未过单图冷却或房间最短发图间隔时不会发出。</small>
+<small>降低 0% 保持固定概率，降低 100% 则在这段时间内不重复。预览已计入全局倍率。未过单图冷却或房间最短发图间隔时不会发出。</small>
 <div class="picRow"><span class="status" role="status"></span><button class="secondary">保存</button><button class="danger">删除</button></div>
 </details>
 </div>
@@ -79,7 +79,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  function ratePreview(){
   const rate=Number(pictureChance.value)
   pictureRate.value=rate+'%'
-  pictureExample.textContent=rate?'大肥鱼选中一张基础概率 50% 的图，首次发送机会为 50% × '+rate+'% = '+(rate/2)+'%。重复发送还会递减。':'关闭所有房间的发图，保留文字回复和已有图片。'
+  pictureExample.textContent=rate?'大肥鱼选中一张基础概率 50% 的图，首次发送机会为 50% × '+rate+'% = '+(rate/2)+'%。默认 100%，最高 200%。计入重复衰减后，实际概率最多 100%。':'关闭所有房间的发图，保留文字回复和已有图片。'
   rateNote.textContent=rate===savedRate?'':'预览中，保存后生效'
   gallery.querySelectorAll('.piece').forEach(row=>row.preview())
  }
@@ -112,11 +112,11 @@ window.addEventListener('DOMContentLoaded',()=>{
    const values=read()
    row.searchText=[values.name,values.emotion,values.label,values.avoid].join(' ').toLowerCase()
    row.querySelector('.cardTitle strong').textContent=values.name||values.label||'新表情'
-   row.querySelector('.summary').textContent=values.emotion+' · 强度 '+values.intensity+' · 首次 '+Number((values.chance*Number(pictureChance.value)/100).toFixed(2))+'%'
+   row.querySelector('.summary').textContent=values.emotion+' · 强度 '+values.intensity+' · 首次 '+Math.min(100,Number((values.chance*Number(pictureChance.value)/100).toFixed(2)))+'%'
    if(numbers.some(n=>!n.validity.valid)){box.textContent='请检查每项数值是否在允许范围内。';return}
    const {chance,minutes,decay,maxUses}=values
    if(!on.checked||!chance||!Number(pictureChance.value)){box.textContent='大肥鱼不会发送这张图。';return}
-   const rate=n=>maxUses&&n>=maxUses?'达到上限':Number((chance*Number(pictureChance.value)/100*((100-decay)/100)**n).toFixed(2))+'%'
+   const rate=n=>maxUses&&n>=maxUses?'达到上限':Math.min(100,Number((chance*Number(pictureChance.value)/100*((100-decay)/100)**n).toFixed(2)))+'%'
    box.innerHTML='<strong>最近 '+minutes+' 分钟内，这张图在本房间发过几次？</strong>没发过 '+rate(0)+'　→　发过 1 次 '+rate(1)+'　→　发过 2 次 '+rate(2)+'<br>每次发送满 '+minutes+' 分钟后，就不再计入。'
   }
   if(item){

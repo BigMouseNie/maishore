@@ -88,7 +88,7 @@ function edit(mode='profile'){
 entry.oncancel=e=>{if(!session)e.preventDefault()}
 toggle.onclick=()=>screen==='profile'?entry.close():edit(screen==='login'?'register':'login')
 signout.onclick=async()=>{
- if(!confirm('退出本机账号并清空本机聊天缓存？'))return
+ if(!confirm('退出本机账号并清空本机文字记录？已下载的共享表情会保留。'))return
  try{await accountCall('logout')}catch{}
  clearAccount()
 }
@@ -164,15 +164,61 @@ function setLabel(value){
 
 }
 
-async function showPicture(row,id,body){
+// Only responses containing image bytes enter this store, never session headers.
+const downloads=new Map()
+let pictureStore
+async function digestImage(blob){
+ const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())
+ return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+}
+async function readPicture(id,key){
+ if(!pictureStore){
+  pictureStore=window.caches?caches.open('maishore-stickers-v1').catch(()=>null):Promise.resolve(null)
+  navigator.storage?.persist?.().catch(()=>{})
+ }
+ const disk=await pictureStore
+ const path=hash=>'/cached-stickers/'+hash
+ if(disk&&key){
+  try{
+   const hit=await disk.match(path(key))
+   if(hit){
+    const blob=await hit.blob()
+    if(await digestImage(blob)===key)return {blob,key}
+    await disk.delete(path(key))
+   }
+  }catch{/* An unreadable entry can be repaired by downloading it again. */}
+ }
+ const res=await fetch('/image/'+(key||id),{headers,redirect:'error',signal:AbortSignal.timeout(18000)})
+ if(!res.ok)throw Error('image unavailable')
+ const blob=await res.blob()
+ const actual=await digestImage(blob)
+ if(key&&key!==actual)throw Error('image mismatch')
+ if(disk){
+  try{await disk.put(path(actual),new Response(blob))}
+  catch{/* A full or locked profile must not block display. */}
+ }
+ return {blob,key:actual}
+}
+function picture(id,key){
+ const token=key||'seq:'+id
+ if(!downloads.has(token)){
+  const task=readPicture(id,key).finally(()=>downloads.delete(token))
+  downloads.set(token,task)
+ }
+ return downloads.get(token)
+}
+async function showPicture(row,item){
+ const [id,,,body,,,hash]=item
+ const key=/^[a-f0-9]{64}$/.test(hash)?hash:null
  const img=new Image()
  img.alt=body.startsWith('[表情 · ')?body:'大肥鱼的图片'
  img.className='sticker'
  row.lastChild.append(img)
  try{
-  const res=await fetch('/image/'+id,{headers,redirect:'error'})
-  if(!res.ok)throw Error()
-  const url=URL.createObjectURL(await res.blob())
+  const result=await picture(id,key)
+  if(!row.isConnected)return
+  if(!key){item[6]=result.key;save()}
+  const url=URL.createObjectURL(result.blob)
   img.src=url
   img.onclick=()=>{full.src=url;preview.showModal()}
   await img.decode()
@@ -185,7 +231,8 @@ new MutationObserver(changes=>{
   if(img)URL.revokeObjectURL(img.src)
  }
 }).observe(rowsBox,{childList:true})
-function draw([id,user,name,body,stamp,kind]){
+function draw(item){
+ const [,user,name,body,stamp,kind]=item
  document.querySelector('#tip')?.remove()
  const row=document.createElement('section')
  row.className='row '+(user===uid?'mine':user==='bot'?'bot':'')
@@ -199,7 +246,7 @@ function draw([id,user,name,body,stamp,kind]){
  row.querySelector('p').textContent=body
  if(user==='bot'&&kind==='sticker'){
   if(body.startsWith('[表情 · '))row.querySelector('p').remove()
-  showPicture(row,id,body)
+  showPicture(row,item)
  }
  return row
 }
@@ -247,7 +294,7 @@ async function poll(wait=false){
  live=!data.more
  state.textContent=data.more?'已补 30 条 · 仍有未读':'🟢 已同步'
  if(data.more){next.hidden=false;return}
- setTimeout(()=>poll(true),last?50:1700)
+ setTimeout(()=>poll(true),50)
  }catch(e){
  live=false
  if(e.message==='old'){state.textContent='请更新服务端';return}
@@ -272,6 +319,8 @@ send.onsubmit=async e=>{
  submitBtn.disabled=true
  try{
  let res=await fetch(endpoint+'/messages',{redirect:'error',method:'POST',headers,body:JSON.stringify({...retry}),signal:AbortSignal.timeout(12000)})
+ if(res.status===401)return clearAccount()
+ if(res.status===409){retry={};return alert('消息编号冲突，请重新发送。草稿已保留。')}
  if(!res.ok)throw Error()
  retry={};if(msg.value.trim()===body)msg.value=''
  }catch{alert('发送失败，请检查连接后重试')}finally{submitBtn.disabled=false}

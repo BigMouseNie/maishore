@@ -62,3 +62,58 @@ def install(root=APP):
     temp = path.with_suffix(".new")
     temp.write_bytes(code.encode())
     temp.replace(path)
+
+
+# Keep this hook inside the engine so discarded text never enters its sent history.
+REPLY_HASH = "ba51d8e4f6630a731791b7c3f73c9d18a26bbf703a9c37025006edfd40529c4c"
+REPLY_ANCHOR = "            previous_sent_message = None\n            for index, reply_item in enumerate(reply_items):"
+REPLY_CHECK = """            if _maishore_defer(tool_ctx.runtime):
+                return tool_ctx.build_success_result(
+                    "reply", "有新群消息，旧草稿未发送。请结合待处理消息再决定是否回复。",
+                    structured_content={"msg_id": target_message_id, "reply_text": "",
+                                        "reply_segments": [], "send_results": [], "deferred": True},
+                    metadata={"deferred": True},
+                )
+"""
+REPLY_HELPER = """
+# MaiShore: check the room inbox once before sending the first bubble.
+def _maishore_defer(runtime):
+    import json
+    import time
+    from src.config.config import BOT_CONFIG_PATH
+
+    if runtime.chat_stream.platform != "dafeiyu" or not runtime._has_pending_messages():
+        return False
+    now = time.monotonic()
+    if now < getattr(runtime, "_maishore_resume_at", 0):
+        return False
+    try:
+        policy = json.loads(BOT_CONFIG_PATH.with_name("participation.json").read_text("utf8"))
+    except FileNotFoundError:
+        policy = {}
+    except (OSError, ValueError):
+        return False
+    if not policy.get("checkBeforeSend", True):
+        return False
+    runtime._maishore_resume_at = now + 12
+    return True
+"""
+
+
+def install_reply_check(root=APP):
+    path = root / "src/maisaka/builtin_tool/reply.py"
+    source = path.read_bytes()
+    if source.endswith(REPLY_HELPER.encode()) and REPLY_CHECK.encode() in source:
+        return
+    if (
+        hashlib.sha256(source).hexdigest() != REPLY_HASH
+        or source.count(REPLY_ANCHOR.encode()) != 1
+    ):
+        raise RuntimeError("麦麦回复模块版本不匹配，未修改文件")
+    code = (
+        source.decode().replace(REPLY_ANCHOR, REPLY_CHECK + REPLY_ANCHOR) + REPLY_HELPER
+    )
+    compile(code, str(path), "exec")
+    tmp = path.with_suffix(".new")
+    tmp.write_bytes(code.encode())
+    tmp.replace(path)

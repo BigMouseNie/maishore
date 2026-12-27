@@ -9,7 +9,7 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from maishore import admin, chat, rooms
+from maishore import admin, chat, retrieval, rooms
 
 
 def serve(handler):
@@ -30,6 +30,7 @@ with (
     chat_server, api = serve(rooms.RoomChat)
     panel, admin.PANEL = serve(admin.Panel)
     panel.vector = None
+    panel.search = retrieval.Search(None)
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", args=["--no-proxy-server"])
@@ -48,6 +49,8 @@ with (
             p.get_by_text("限制与回应", exact=False).first.click()
             p.fill("#refusalText", "测试独立拒绝语气")
             p.click('nav [data-tab="2"]')
+            assert p.is_checked("#checkBeforeSend")
+            p.uncheck("#checkBeforeSend")
             p.select_option("#silence", "fixed")
             p.fill("#minutes", "7")
             p.select_option("#burst", "1")
@@ -65,6 +68,7 @@ with (
                 and p.input_value("#split") == "1"
             )
             assert p.input_value("#pictureGap") == "10"
+            assert not p.is_checked("#checkBeforeSend")
             assert p.input_value("#refusalText") == "测试独立拒绝语气"
             assert "小鲸鱼" in p.input_value("#roleText")
             assert not (admin.HOME / "pc/vector.json").exists()
@@ -91,6 +95,19 @@ with (
             p.wait_for_function(
                 "heading.textContent==='Second' && !saveSettings.disabled"
             )
+            assert p.request.get(admin.PANEL + "/room-events").status == 403
+            assert (
+                p.request.post(admin.PANEL + "/sticker-test", data="开心").status == 403
+            )
+            p.click('nav [data-tab="6"]')
+            p.fill("#probeText", "好开心")
+            p.click("#runProbe")
+            p.wait_for_function(
+                "document.querySelector('#probeResults img')?.naturalWidth>0"
+            )
+            assert "文字匹配分" in p.inner_text("#probeResults")
+            assert not rooms.rooms[2].events and not rooms.rooms[2].recent
+            assert not chat.page(2)[0]
             p.click('nav [data-tab="4"]')
             assert p.input_value("#pictureGap") == "0"
             p.locator("#rooms button").first.click()
@@ -148,6 +165,21 @@ with (
             p.click("#submitBtn")
             p.get_by_text("hello", exact=True).wait_for()
             assert len(chat.page(1)[0]) == 1 and not chat.page(2)[0]
+            with chat.lock:
+                nonce = chat.db.execute(
+                    "SELECT nonce FROM messages WHERE room=1"
+                ).fetchone()[0]
+            sender = {"X-Session": key, "X-Room": rooms.rooms[1].uuid}
+            for body, expected in [("hello", 200), ("changed", 409)]:
+                assert (
+                    p.request.post(
+                        api + "/messages",
+                        headers=sender,
+                        data={"body": body, "nonce": nonce},
+                    ).status
+                    == expected
+                )
+            assert len(chat.page(1)[0]) == 1 and rooms.rooms[1].outbox.qsize() == 1
             assert p.request.get(api + "/image/2", headers=auth).status == 403
             auth["X-Room"] = rooms.rooms[1].uuid
             for kind in ("sticker", "image"):
@@ -179,6 +211,32 @@ with (
                 assert chat.media.choose(chat.db, "[sticker:1]", 2, policy)[1]
             p.goto(admin.PANEL + "/#" + admin.admin_key)
             p.wait_for_function("memberCount.textContent==='1'")
+            p.click('nav [data-tab="6"]')
+            p.wait_for_function("traceList.textContent.includes('已发图')")
+            assert "hello" not in p.inner_text("#traceList")
+            for i in range(120):
+                room.record("测试", str(i))
+            hdr = {"X-Panel": admin.admin_key, "X-Room": room.uuid}
+            trace = p.request.get(admin.PANEL + "/room-events", headers=hdr).json()
+            assert len(trace["events"]) == 100 and trace["events"][-1]["detail"] == "20"
+            hdr["X-Event-Version"] = trace["version"]
+            assert (
+                p.request.get(admin.PANEL + "/room-events", headers=hdr).json()[
+                    "events"
+                ]
+                is None
+            )
+            room.record("已发图")
+            p.fill("#probeText", "开心")
+            p.click("#runProbe")
+            p.wait_for_function("excluded.textContent.includes('单图冷却中')")
+            p.click("#pauseLog")
+            p.locator("#rooms button").last.click()
+            p.wait_for_function("traceStatus.textContent.includes('暂无记录')")
+            assert not p.input_value("#probeText") and not p.inner_text("#traceList")
+            p.locator("#rooms button").first.click()
+            p.wait_for_function("traceList.textContent.includes('已发图')")
+            p.click('nav [data-tab="0"]')
             p.click("#galleryTab")
             assert p.input_value("#picList [name=minutes]") == "8"
             p.locator("#picList summary").click()
@@ -189,6 +247,11 @@ with (
             p.wait_for_function(
                 "document.querySelector('#picList .status').textContent==='已保存'"
             )
+            p.fill("#pictureChance", "200")
+            assert "没发过 100%" in p.inner_text("#picList .forecast")
+            p.click("#setRate")
+            p.wait_for_function("rateNote.textContent.includes('已保存')")
+            assert chat.media.multiplier(chat.db) == 200
             p.fill("#pictureChance", "50")
             assert "没发过 25%" in p.inner_text("#picList .forecast")
             p.click("#setRate")
@@ -235,6 +298,27 @@ with (
             p.goto(admin.PANEL + "/#" + admin.admin_key)
             p.click("#userTab")
             p.get_by_text("tester", exact=True).wait_for()
+            p.click("#userRows .danger")
+            p.fill("#confirmId", account["uid"])
+            p.click("#removeUser")
+            p.wait_for_function("userRows.children.length===0")
+            for device in [auth, sender]:
+                assert p.request.get(api + "/messages", headers=device).status == 401
+                assert p.request.get(api + "/image/2", headers=device).status == 403
+            new_user = p.request.post(
+                api + "/account",
+                data={
+                    "cmd": "register",
+                    "login": "tester",
+                    "password": "local-test-pass",
+                    "nick": "new",
+                },
+            ).json()
+            assert new_user["uid"] != account["uid"]
+            assert not p.request.get(
+                api + "/rooms", headers={"X-Session": new_user["key"]}
+            ).json()["rooms"]
+            assert chat.page(1)[0][0][1] == account["uid"]
             p.locator("#rooms button").last.click()
             p.click('nav [data-tab="3"]')
             p.fill("#contextCount", "42")

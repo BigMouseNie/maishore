@@ -56,6 +56,7 @@ def action(data, key):
                 return {}, 401
             if cmd == "logout":
                 chat.db.execute("DELETE FROM sessions WHERE digest=?", (digest(key),))
+                chat.lock.notify_all()
                 return {}, 200
             if cmd == "profile":
                 nick = data.get("nick")

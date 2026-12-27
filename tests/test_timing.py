@@ -39,6 +39,20 @@ async def check(folder):
         scheduler = group.GroupTurnScheduler(runtime)
         scheduler._context_interval = lambda: None
         policy = folder / "participation.json"
+        ns = {}
+        exec(timing.REPLY_HELPER, ns)  # noqa: S102 - exercise only the bundled hook in isolation
+        defer = ns["_maishore_defer"]
+        room = SimpleNamespace(
+            chat_stream=SimpleNamespace(platform="dafeiyu"),
+            _has_pending_messages=lambda: False,
+        )
+        assert not defer(room)
+        room._has_pending_messages = lambda: True
+        assert defer(room) and not defer(room)
+        room._maishore_resume_at = 0
+        policy.write_text(json.dumps({"checkBeforeSend": False}))
+        assert not defer(room)
+        policy.unlink()
         assert group.group_view_probability(0.5) == 0.25
         assert group._maishore_interval(17) == 17
         policy.write_text(json.dumps({"silence": "off"}))
@@ -60,5 +74,7 @@ async def check(folder):
 
 with tempfile.TemporaryDirectory() as temp:
     timing.install()
+    timing.install_reply_check()
+    timing.install_reply_check()
     asyncio.run(check(Path(temp)))
 print("Room timer, one-shot wake and frequency OK")

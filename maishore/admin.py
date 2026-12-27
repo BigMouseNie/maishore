@@ -198,7 +198,41 @@ class Panel(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, OSError, AttributeError):
             return self.reply({}, 400)
 
+    def diagnostics(self, preview=False):
+        if not self.managed():
+            return self.reply({}, 403)
+        with lifecycle, chat.lock:
+            room = self.selected()
+            if not room:
+                return self.reply({}, 404)
+            if not preview:
+                version = f"{room.event_epoch}-{room.event_version}"
+                events = (
+                    None
+                    if self.headers.get("X-Event-Version") == version
+                    else list(room.events)
+                )
+            else:
+                policy = room_settings.participation(directory(room.bot))
+        if not preview:
+            return self.reply({"events": events, "version": version})
+        try:
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 4096:
+                raise ValueError
+            sample = self.rfile.read(size).decode().strip()
+            if not 0 < len(sample) <= 350:
+                raise ValueError
+            _, report = self.server.search.rank(room, policy, sample)
+            if room.retired.is_set():
+                return self.reply({}, 409)
+            return self.reply(report)
+        except (ValueError, TypeError):
+            return self.reply({}, 400)
+
     def do_POST(self):
+        if self.path == "/sticker-test":
+            return self.diagnostics(True)
         if self.path == "/stickers" and self.managed():
             try:
                 data = media.request(self)
@@ -264,6 +298,8 @@ class Panel(BaseHTTPRequestHandler):
             return self.reply({}, 400)
 
     def do_GET(self):
+        if self.path == "/room-events":
+            return self.diagnostics()
         if self.path in ("/settings", "/vector-settings"):
             return self.settings()
         if self.path == "/instances":
@@ -282,6 +318,9 @@ class Panel(BaseHTTPRequestHandler):
                 (WEB / "admin.html")
                 .read_text("utf8")
                 .replace("<!-- STICKERS -->", (WEB / "stickers.html").read_text("utf8"))
+                .replace(
+                    "<!-- DIAGNOSTICS -->", (WEB / "diagnostics.html").read_text("utf8")
+                )
                 .replace("<!-- SETTINGS -->", (WEB / "settings.html").read_text("utf8"))
             )
             return self.reply(html)
@@ -302,7 +341,8 @@ class Panel(BaseHTTPRequestHandler):
         if self.path.startswith("/sticker/"):
             with chat.lock:
                 row = chat.db.execute(
-                    "SELECT mime,image FROM stickers WHERE id=?", (self.path[9:],)
+                    "SELECT a.mime,a.image FROM stickers s JOIN image_assets a ON a.id=s.asset_id WHERE s.id=?",
+                    (self.path[9:],),
                 ).fetchone()
             if not row:
                 return self.reply({}, 404)

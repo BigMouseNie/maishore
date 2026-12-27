@@ -1,6 +1,7 @@
 """Room-bound images and a shared, administrator-curated sticker catalog."""
 
 import base64
+import hashlib
 import io
 import json
 import re
@@ -66,10 +67,64 @@ def read_image(data):
             raise ValueError from exc
 
 
+def store_asset(db, mime, raw):
+    # Legacy uploads may contain original bytes with a different MIME type.
+    if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    elif raw.startswith((b"GIF87a", b"GIF89a")):
+        mime = "image/gif"
+    elif raw.startswith(b"\x89PNG"):
+        mime = "image/png"
+    elif raw.startswith(b"\xff\xd8"):
+        mime = "image/jpeg"
+    key = hashlib.sha256(raw).hexdigest()
+    db.execute(
+        "INSERT OR IGNORE INTO image_assets(id,mime,image) VALUES(?,?,?)",
+        (key, mime, raw),
+    )
+    return key
+
+
+def initialize_assets(db):
+    """Move legacy gallery and message blobs once, in the caller's transaction."""
+    db.execute("""CREATE TABLE IF NOT EXISTS image_assets(
+        id TEXT PRIMARY KEY, mime TEXT NOT NULL, image BLOB NOT NULL)""")
+    for table in ("stickers", "messages"):
+        columns = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        if "asset_id" not in columns:
+            db.execute(
+                f"ALTER TABLE {table} ADD COLUMN asset_id TEXT REFERENCES image_assets(id)"
+            )
+        if "image" in columns:
+            # Paginate by rowid so writes cannot affect a live migration cursor.
+            last = 0
+            while row := db.execute(
+                f"SELECT rowid,mime,image FROM {table} WHERE rowid>? AND image IS NOT NULL ORDER BY rowid LIMIT 1",
+                (last,),
+            ).fetchone():
+                last, mime, raw = row
+                key = store_asset(db, mime, raw)
+                db.execute(f"UPDATE {table} SET asset_id=? WHERE rowid=?", (key, last))
+            db.execute(f"ALTER TABLE {table} DROP COLUMN image")
+            db.execute(f"ALTER TABLE {table} DROP COLUMN mime")
+        db.execute(
+            f"CREATE INDEX IF NOT EXISTS {table}_assets ON {table}(asset_id) WHERE asset_id IS NOT NULL"
+        )
+    for table in ("stickers", "messages"):
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_release_asset AFTER DELETE ON {table}
+            WHEN OLD.asset_id IS NOT NULL BEGIN
+            DELETE FROM image_assets WHERE id=OLD.asset_id
+            AND NOT EXISTS(SELECT 1 FROM stickers WHERE asset_id=OLD.asset_id)
+            AND NOT EXISTS(SELECT 1 FROM messages WHERE asset_id=OLD.asset_id);
+            END""")
+
+
 def initialize(db):
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     db.execute("""CREATE TABLE IF NOT EXISTS stickers(
         id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT UNIQUE NOT NULL,
-        allowed INTEGER NOT NULL,mime TEXT NOT NULL,image BLOB NOT NULL)""")
+        allowed INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS sticker_vectors(
         sticker INTEGER PRIMARY KEY REFERENCES stickers(id) ON DELETE CASCADE,
         signature TEXT NOT NULL,vector BLOB NOT NULL)""")
@@ -97,9 +152,23 @@ def initialize(db):
     db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS sticker_source ON stickers(source_hash)"
     )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS gallery_settings(id INTEGER PRIMARY KEY CHECK(id=1),chance INTEGER NOT NULL CHECK(chance BETWEEN 0 AND 100))"
-    )
+    # Older databases restrict the global multiplier to 100. Keep its saved value.
+    schema = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='gallery_settings'"
+    ).fetchone()
+    migrate = schema and "BETWEEN 0 AND 100" in schema[0].upper()
+    if migrate:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        db.execute("ALTER TABLE gallery_settings RENAME TO gallery_settings_v1")
+    db.execute("""CREATE TABLE IF NOT EXISTS gallery_settings(
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        chance INTEGER NOT NULL CHECK(chance BETWEEN 0 AND 200))""")
+    if migrate:
+        db.execute(
+            "INSERT INTO gallery_settings SELECT id,chance FROM gallery_settings_v1"
+        )
+        db.execute("DROP TABLE gallery_settings_v1")
     db.execute("INSERT OR IGNORE INTO gallery_settings VALUES(1,100)")
     db.execute("""CREATE TABLE IF NOT EXISTS sticker_sends(
         room INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -110,9 +179,9 @@ def initialize(db):
     )
     db.execute("CREATE INDEX IF NOT EXISTS expired_stickers ON sticker_sends(sent)")
     columns = {r[1] for r in db.execute("PRAGMA table_info(messages)")}
-    for key, kind in (("kind", "TEXT"), ("mime", "TEXT"), ("image", "BLOB")):
-        if key not in columns:
-            db.execute(f"ALTER TABLE messages ADD COLUMN {key} {kind}")
+    if "kind" not in columns:
+        db.execute("ALTER TABLE messages ADD COLUMN kind TEXT")
+    initialize_assets(db)
 
 
 NUMBERS = {
@@ -142,7 +211,7 @@ def change(db, data, image, source_hash=None):
     action = data["action"]
     if action == "rate":
         value = data["chance"]
-        if type(value) is not int or not 0 <= value <= 100:
+        if type(value) is not int or not 0 <= value <= 200:
             raise ValueError
         db.execute("UPDATE gallery_settings SET chance=? WHERE id=1", (value,))
         return
@@ -176,11 +245,12 @@ def change(db, data, image, source_hash=None):
     if action == "add" and image:
         if db.execute("SELECT COUNT(*) FROM stickers").fetchone()[0] >= 64:
             raise ValueError
+        key = store_asset(db, *image)
         db.execute(
             """INSERT INTO stickers(label,scene,allowed,emotion,avoid,chance,minutes,decay,
-                  intensity,preference,cooldown,maxUses,mime,image,source_hash)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (*args, *image, source_hash),
+                  intensity,preference,cooldown,maxUses,asset_id,source_hash)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (*args, key, source_hash),
         )
     elif action == "edit":
         db.execute(
@@ -235,17 +305,17 @@ def record_send(db, room, sticker):
     db.execute("INSERT INTO sticker_sends VALUES(?,?,?)", (room, sticker, now))
 
 
-def probability(db, room, policy, sticker, now):
+def eligibility(db, room, policy, sticker, now):
     overall = multiplier(db)
     if not overall:
-        return 0
+        return 0, "全局发图已关闭"
     rule = db.execute(
         """SELECT chance,minutes,decay,cooldown,maxUses FROM stickers
                          WHERE id=? AND allowed=1""",
         (sticker,),
     ).fetchone()
     if not rule or not rule[0]:
-        return 0
+        return 0, "图片已停用、删除或概率为零"
     chance, minutes, decay, cooldown, limit = rule
     if (
         cooldown
@@ -254,13 +324,13 @@ def probability(db, room, policy, sticker, now):
             (room, sticker, now - cooldown),
         ).fetchone()
     ):
-        return 0
+        return 0, "单图冷却中"
     if policy["pictureGap"]:
         last = db.execute(
             "SELECT sent FROM picture_times WHERE room=?", (room,)
         ).fetchone()
         if last and now - last[0] < 60 * policy["pictureGap"]:
-            return 0
+            return 0, "本房间发图间隔未到"
     count = 0
     if decay or limit:
         count = db.execute(
@@ -268,11 +338,16 @@ def probability(db, room, policy, sticker, now):
             (room, sticker, now - 60 * minutes),
         ).fetchone()[0]
     if limit and count >= limit:
-        return 0
-    return (chance * overall / 10000) * ((100 - decay) / 100) ** count
+        return 0, "窗口次数已满"
+    rate = min(1.0, (chance * overall / 10000) * ((100 - decay) / 100) ** count)
+    return rate, ("近期重复，概率降为零" if not rate else "")
 
 
-def choose(db, text, room=None, policy=None):
+def probability(db, room, policy, sticker, now):
+    return eligibility(db, room, policy, sticker, now)[0]
+
+
+def choose(db, text, room=None, policy=None, report=None):
     pattern = r"(?i)[\[【](?:sticker|表情)[:：]\s*(\d{1,12})\s*[\]】]"
     match = re.search(pattern, text)
     if not match:
@@ -280,18 +355,22 @@ def choose(db, text, room=None, policy=None):
     text = re.sub(pattern, "", text).strip()
     sticker = int(match[1])
     if policy is not None:
-        chance = probability(db, room, policy, sticker, time.time())
+        chance, reason = eligibility(db, room, policy, sticker, time.time())
+        if report is not None:
+            report.update(sticker=sticker, percent=round(chance * 100, 2))
         if not chance or (
             chance < 1 and secrets.randbelow(1_000_000) >= chance * 1_000_000
         ):
+            if report is not None:
+                report["reason"] = reason or "概率抽取未命中"
             return text, None
     row = db.execute(
-        "SELECT label,mime,image FROM stickers WHERE id=? AND allowed=1 AND chance>0",
+        "SELECT label,asset_id FROM stickers WHERE id=? AND allowed=1 AND chance>0",
         (sticker,),
     ).fetchone()
     if not row:
         return text, None
-    return text or f"[表情 · {row[0]}]", ("sticker", row[1], row[2], sticker)
+    return text or f"[表情 · {row[0]}]", ("sticker", row[1], sticker)
 
 
 def request(handler):

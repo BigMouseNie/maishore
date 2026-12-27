@@ -1,5 +1,6 @@
 """Check rolling per-room sticker probabilities without network or image generation."""
 
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -10,7 +11,15 @@ from maishore import chat, media
 
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "test.db"
+    with sqlite3.connect(path) as legacy:
+        legacy.execute(
+            "CREATE TABLE gallery_settings(id INTEGER PRIMARY KEY CHECK(id=1),chance INTEGER NOT NULL CHECK(chance BETWEEN 0 AND 100))"
+        )
+        legacy.execute("INSERT INTO gallery_settings VALUES(1,67)")
+    legacy.close()
     chat.initialize(path)
+    assert media.multiplier(chat.db) == 67
+    media.change(chat.db, {"action": "rate", "chance": 100}, None)
     chat.create_room("second")
     db = chat.db
     policy = {"pictureGap": 0}
@@ -43,6 +52,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rate(1000) == 0.8
     assert deliver(1000, "first") and not deliver(1001, "first")
     assert rate(1010) == 0.4
+    media.change(db, {"action": "rate", "chance": 200}, None)
+    assert rate(1010) == 0.8
+    assert media.probability(db, 2, policy, 1, 1010) == 1
+    for invalid in (-1, 201):
+        try:
+            media.change(db, {"action": "rate", "chance": invalid}, None)
+        except ValueError:
+            continue
+        raise AssertionError("invalid multiplier accepted")
+    media.change(db, {"action": "rate", "chance": 100}, None)
     assert media.probability(db, 2, policy, 1, 1010) == 0.8
     assert media.probability(db, 1, policy, 2, 1010) == 0.8
     assert deliver(1100, "second")
@@ -93,7 +112,7 @@ with tempfile.TemporaryDirectory() as tmp:
         media.change(db, {"action": "delete", "id": 1}, None)
         assert db.execute("select count(*) from sticker_sends").fetchone() == (0,)
         assert db.execute(
-            "select count(*) from messages where image is not null"
+            "select count(*) from messages where asset_id is not null"
         ).fetchone() == (2,)
     db.close()
 print("Sticker history, duplicate suppression, isolation, expiry and limits OK")
